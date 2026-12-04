@@ -104,7 +104,7 @@
 &kp Q              &kp W  &kp E  &kp R  &kp T      &kp Y  &kp U  &lt 5 I    &kp O    &kp P
 &kp A              &kp S  &kp D  &kp F  &kp G      &kp H  &kp J  &kp K      &kp L    &lt 3 SEMI
 &hl 2 Z            &kp X  &kp C  &kp V  &kp B      &kp N  &kp M  &kp COMMA  &kp DOT  &lt 6 SLASH
-      &mt LEFT_CONTROL ESC  &hm LEFT_ALT SPACE  &kp LEFT_COMMAND      &kp MINUS  &kp LEFT_SHIFT  &lt 4 GRAVE
+      &kp N1  &hm LEFT_ALT SPACE  &kp LEFT_COMMAND      &kp MINUS  &kp LEFT_SHIFT  &lt 4 GRAVE
             >;
         };
 
