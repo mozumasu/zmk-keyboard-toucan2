@@ -49,14 +49,14 @@
             bindings = <&kp>, <&kp>;
         };
 
-        // Layer-tap for the letter keys. It stays a letter while typing fast.
-        hl: home_row_layer {
+        // Layer-tap for SPACE (NUM). No require-prior-idle-ms: CTRL, CMD (Z) or ALT (A) is pressed
+        // just before SPACE, and SPACE must still enter NUM then.
+        tl: thumb_layer {
             compatible = "zmk,behavior-hold-tap";
             #binding-cells = <2>;
             flavor = "balanced";
             tapping-term-ms = <200>;
             quick-tap-ms = <175>;
-            require-prior-idle-ms = <150>;
             bindings = <&mo>, <&kp>;
         };
     };
@@ -115,7 +115,7 @@
 &kp Q              &kp W  &kp E  &kp R  &kp T      &kp Y  &kp U  &lt 5 I    &kp O    &kp P
 &hm LEFT_ALT A     &kp S  &kp D  &kp F  &kp G      &kp H  &kp J  &kp K      &kp L    &lt 3 SEMI
 &hm LEFT_COMMAND Z  &kp X  &kp C  &kp V  &kp B      &kp N  &kp M  &kp COMMA  &kp DOT  &lt 6 SLASH
-      &mt LEFT_CONTROL ESC  &hl 2 SPACE  &kp LEFT_COMMAND      &kp MINUS  &kp LEFT_SHIFT  &lt 4 GRAVE
+      &mt LEFT_CONTROL ESC  &tl 2 SPACE  &kp LEFT_COMMAND      &kp MINUS  &kp LEFT_SHIFT  &lt 4 GRAVE
             >;
         };
 
