@@ -5,11 +5,12 @@
 
 // Layout ported from zmk-config-moNa2-v2 (config/mona2.keymap) for the 36-key Toucan2.
 // The 30 letter keys match moNa2. moNa2 keys without a position here go to the thumbs and combos:
-//   left thumbs:  CTRL/ESC, SPACE (hold: NUM, as on moNa2), CMD
-//   right thumbs: MINUS, SHIFT, GRAVE (layer 4)
+//   left thumbs:  CTRL/ESC, SPACE (hold: NUM, as on moNa2), ENTER
+//   right thumbs: MINUS (hold: FN), SHIFT, GRAVE (layer 4)
 //   A (hold) is ALT. ALT + NUM (e.g. for AeroSpace): hold A, then hold SPACE
 //   SHIFT is only on the right thumb (for SKK), and it stays SHIFT in NUM
-//   Z (hold) is CMD, so shortcuts such as browser back can be pressed without the CMD thumb.
+//   Z (hold) is CMD, so shortcuts such as browser back are pressed with the left pinky.
+//   The inner left thumb was a CMD key, but it was not used, so it is ENTER now.
 //   CMD + NUM: hold Z, then hold SPACE
 //   combos (BASE only, on pairs that are rarely typed in a row): X+C=TAB, C+V=Shift+TAB, L+;=', ;+/ (vertical)=\, M+,=+
 // While the trackpad is touched (MOUSE layer), the inner right thumb is a left click and the outer one is a right click.
@@ -115,7 +116,7 @@
 &kp Q              &kp W  &kp E  &kp R  &kp T      &kp Y  &kp U  &lt 5 I    &kp O    &kp P
 &hm LEFT_ALT A     &kp S  &kp D  &kp F  &kp G      &kp H  &kp J  &kp K      &kp L    &lt 3 SEMI
 &hm LEFT_COMMAND Z  &kp X  &kp C  &kp V  &kp B      &kp N  &kp M  &kp COMMA  &kp DOT  &lt 6 SLASH
-      &mt LEFT_CONTROL ESC  &tl 2 SPACE  &kp LEFT_COMMAND      &kp MINUS  &kp LEFT_SHIFT  &lt 4 GRAVE
+      &mt LEFT_CONTROL ESC  &tl 2 SPACE  &kp ENTER      &lt 1 MINUS  &kp LEFT_SHIFT  &lt 4 GRAVE
             >;
         };
 
