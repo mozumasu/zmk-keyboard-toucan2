@@ -11,7 +11,7 @@ layers:
   - {t: I, h: MOUSE}
   - O
   - P
-  - {t: A, h: NUM}
+  - {t: A, h: LEFT ALT}
   - S
   - D
   - F
@@ -32,7 +32,7 @@ layers:
   - .
   - {t: /, h: SCROLL}
   - {t: ESC, h: LEFT CONTROL}
-  - {t: SPACE, h: LEFT ALT}
+  - {t: SPACE, h: NUM}
   - LEFT COMMAND
   - '-'
   - LEFT SHIFT
@@ -85,7 +85,7 @@ layers:
   - '~'
   - (
   - )
-  - {type: held}
+  - {t: ▽, type: trans}
   - '4'
   - '5'
   - '6'
@@ -106,7 +106,7 @@ layers:
   - '}'
   - \
   - {t: ▽, type: trans}
-  - LEFT ALT
+  - {type: held}
   - {t: ▽, type: trans}
   - _
   - {t: ▽, type: trans}
@@ -260,10 +260,10 @@ layers:
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
 combos:
-- p: [11, 12]
+- p: [21, 22]
   k: TAB
   l: [BASE]
-- p: [12, 13]
+- p: [22, 23]
   k: Sft+TAB
   l: [BASE]
 - p: [18, 19]
