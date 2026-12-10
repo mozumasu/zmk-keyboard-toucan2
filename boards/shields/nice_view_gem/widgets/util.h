@@ -20,6 +20,8 @@ struct status_state {
     bool charging_p;
     uint8_t wpm;
     uint8_t cat_frame;
+    uint8_t cat_mode;
+    uint8_t cat_x;
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     struct zmk_endpoint_instance selected_endpoint;
     int active_profile_index;

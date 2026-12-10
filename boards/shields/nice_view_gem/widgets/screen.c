@@ -216,6 +216,34 @@ ZMK_SUBSCRIPTION(widget_output_status, zmk_usb_conn_state_changed);
 ZMK_SUBSCRIPTION(widget_output_status, zmk_ble_active_profile_changed);
 #endif
 
+#if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
+/**
+ * Cat mode changes that do not come from a key press. They run on the display work queue.
+ **/
+
+static void set_cat_mode_all(uint8_t from, uint8_t to) {
+    struct zmk_widget_screen *widget;
+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+        if (widget->state.cat_mode == from) {
+            widget->state.cat_mode = to;
+            draw_top(widget->obj, widget->cbuf, &widget->state);
+        }
+    }
+}
+
+// No key for CAT_STOP_MS: the walking cat sits down
+static void cat_stop_work_cb(struct k_work *work) { set_cat_mode_all(CAT_WALK, CAT_SIT); }
+static K_WORK_DELAYABLE_DEFINE(cat_stop_work, cat_stop_work_cb);
+
+// The keyboard went idle (CONFIG_ZMK_IDLE_TIMEOUT): the sitting cat falls asleep
+static void cat_sleep_work_cb(struct k_work *work) { set_cat_mode_all(CAT_SIT, CAT_SLEEP); }
+static K_WORK_DEFINE(cat_sleep_work, cat_sleep_work_cb);
+
+// Active again without a key press (e.g. the trackpad): the cat wakes up and sits
+static void cat_wake_work_cb(struct k_work *work) { set_cat_mode_all(CAT_SLEEP, CAT_SIT); }
+static K_WORK_DEFINE(cat_wake_work, cat_wake_work_cb);
+#endif
+
 /**
  * Activity state handling for sleep screen
  **/
@@ -236,6 +264,9 @@ static int display_activity_event_handler(const zmk_event_t *eh) {
     switch (ev->state) {
     case ZMK_ACTIVITY_ACTIVE:
         set_sleep_screen_active(false);
+#if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
+        k_work_submit_to_queue(zmk_display_work_q(), &cat_wake_work);
+#endif
         // No need to force a redraw, it will happen automatically if really coming back from sleep (ACTIVE also comes after IDLE)
         //force_redraw_all_widgets();
         break;
@@ -247,8 +278,13 @@ static int display_activity_event_handler(const zmk_event_t *eh) {
         lv_task_handler();
         lv_refr_now(NULL);
         break;
+    case ZMK_ACTIVITY_IDLE:
+#if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
+        k_work_submit_to_queue(zmk_display_work_q(), &cat_sleep_work);
+#endif
+        break;
     default:
-        break; // ignore other states (like IDLE)
+        break;
     }
     return 0;
 }
@@ -258,13 +294,13 @@ ZMK_SUBSCRIPTION(nice_view_gem_display, zmk_activity_state_changed);
 
 #if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
 /**
- * Cat: each key press (on either half) switches the frame
+ * Cat: walks while keys are pressed (on either half)
  */
 static void set_cat_status(struct zmk_widget_screen *widget, struct cat_status_state state) {
     if (!state.pressed) {
         return;
     }
-    widget->state.cat_frame++;
+    cat_step(&widget->state);
     draw_top(widget->obj, widget->cbuf, &widget->state);
 }
 
@@ -272,6 +308,9 @@ static void cat_status_update_cb(struct cat_status_state state) {
     struct zmk_widget_screen *widget;
     SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
         set_cat_status(widget, state);
+    }
+    if (state.pressed) {
+        k_work_reschedule_for_queue(zmk_display_work_q(), &cat_stop_work, K_MSEC(CAT_STOP_MS));
     }
 }
 
