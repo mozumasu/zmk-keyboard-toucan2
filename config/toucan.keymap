@@ -7,6 +7,7 @@
 // The 30 letter keys match moNa2. moNa2 keys without a position here go to the thumbs and combos:
 //   left thumbs:  CTRL/ESC, SPACE (hold: NUM, as on moNa2), ENTER
 //   right thumbs: MINUS (hold: FN), SHIFT, GRAVE (layer 4)
+//   FN: F = ', G = " (the left hand types quotes while the right thumb holds FN)
 //   A (hold) is ALT. ALT + NUM (e.g. for AeroSpace): hold A, then hold SPACE
 //   SHIFT is only on the right thumb (for SKK), and it stays SHIFT in NUM
 //   Z (hold) is CMD, so shortcuts such as browser back are pressed with the left pinky.
@@ -124,7 +125,7 @@
             display-name = "FN";
             bindings = <
 &trans  &trans  &trans  &trans  &trans      &kp F1  &kp F2  &kp F3  &kp F4   &kp F5
-&trans  &trans  &trans  &trans  &trans      &kp F6  &kp F7  &kp F8  &kp F9   &kp F10
+&trans  &trans  &trans  &kp SQT  &kp DQT      &kp F6  &kp F7  &kp F8  &kp F9   &kp F10
 &trans  &trans  &trans  &trans  &trans      &trans  &trans  &trans  &kp F12  &kp F11
                 &trans  &trans  &trans      &trans  &trans  &trans
             >;
