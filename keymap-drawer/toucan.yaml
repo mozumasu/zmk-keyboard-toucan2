@@ -33,8 +33,8 @@ layers:
   - {t: /, h: SCROLL}
   - {t: ESC, h: LEFT CONTROL}
   - {t: SPACE, h: NUM}
-  - LEFT COMMAND
-  - '-'
+  - ENTER
+  - {t: '-', h: FN}
   - LEFT SHIFT
   - {t: '`', h: BT}
   FN:
@@ -51,8 +51,8 @@ layers:
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
-  - {t: ▽, type: trans}
-  - {t: ▽, type: trans}
+  - ''''
+  - '"'
   - F6
   - F7
   - F8
@@ -71,7 +71,7 @@ layers:
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
-  - {t: ▽, type: trans}
+  - {type: held}
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
   NUM:
@@ -95,7 +95,7 @@ layers:
   - '#'
   - $
   - '%'
-  - /
+  - {t: ▽, type: trans}
   - '1'
   - '2'
   - '3'
@@ -108,7 +108,7 @@ layers:
   - {t: ▽, type: trans}
   - {type: held}
   - {t: ▽, type: trans}
-  - _
+  - \
   - {t: ▽, type: trans}
   - '='
   NAV:
