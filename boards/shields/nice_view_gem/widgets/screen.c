@@ -13,6 +13,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #include <zmk/events/usb_conn_state_changed.h>
 #include <zmk/events/wpm_state_changed.h>
 #include <zmk/events/position_state_changed.h>
+#include <zmk/events/keycode_state_changed.h>
 #include <zmk/battery.h>
 #include <zmk/ble.h>
 #include <zmk/display.h>
@@ -345,12 +346,28 @@ static void cat_status_update_cb(struct cat_status_state state) {
     }
 }
 
+// ZMK's combo.c sets this when a combo fires. A combo swallows its key presses, so the cat
+// never sees them as position events; a key code that comes with a new combo time is a combo.
+extern int64_t last_combo_timestamp;
+
 // Runs in the event's context, so the held keys are tracked here and not on the display queue
 static struct cat_status_state cat_status_get_state(const zmk_event_t *eh) {
     static uint64_t held;
     static int64_t last_press;
-    const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
+    static int64_t seen_combo = INT32_MIN;
     struct cat_status_state state = {.pressed = false, .chord = false};
+
+    const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
+    if (kc != NULL) {
+        if (kc->state && last_combo_timestamp != seen_combo) {
+            seen_combo = last_combo_timestamp;
+            state.pressed = true;
+            state.chord = true;
+        }
+        return state;
+    }
+
+    const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
     if (ev == NULL || ev->position >= 64) {
         return state;
     }
@@ -370,6 +387,7 @@ static struct cat_status_state cat_status_get_state(const zmk_event_t *eh) {
 ZMK_DISPLAY_WIDGET_LISTENER(widget_cat_status, struct cat_status_state,
                             cat_status_update_cb, cat_status_get_state);
 ZMK_SUBSCRIPTION(widget_cat_status, zmk_position_state_changed);
+ZMK_SUBSCRIPTION(widget_cat_status, zmk_keycode_state_changed);
 #endif
 
 /**

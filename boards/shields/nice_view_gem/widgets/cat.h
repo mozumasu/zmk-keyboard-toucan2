@@ -20,7 +20,7 @@
 #define CAT_STOP_MS 700
 
 /*
- * Two keys pressed within CAT_CHORD_MS of each other make the cat jump.
+ * Two keys pressed within CAT_CHORD_MS of each other, or a combo, make the cat jump.
  * cat_jump counts the jump frames (0: on the ground), one every CAT_JUMP_FRAME_MS.
  */
 #define CAT_CHORD_MS 40
