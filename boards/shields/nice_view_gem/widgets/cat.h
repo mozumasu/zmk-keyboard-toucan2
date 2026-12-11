@@ -19,9 +19,19 @@
 /* The cat stops walking when no key is pressed for this long. */
 #define CAT_STOP_MS 700
 
+/*
+ * Two keys pressed within CAT_CHORD_MS of each other make the cat jump.
+ * cat_jump counts the jump frames (0: on the ground), one every CAT_JUMP_FRAME_MS.
+ */
+#define CAT_CHORD_MS 40
+#define CAT_JUMP_FRAME_MS 40
+#define CAT_JUMP_FRAMES 8
+
 struct cat_status_state {
     bool pressed;
+    bool chord;
 };
 
 void cat_step(struct status_state *state);
+void cat_jump_step(struct status_state *state);
 void draw_cat_status(lv_obj_t *canvas, const struct status_state *state);

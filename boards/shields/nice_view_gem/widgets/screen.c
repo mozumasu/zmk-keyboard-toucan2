@@ -242,6 +242,34 @@ static K_WORK_DEFINE(cat_sleep_work, cat_sleep_work_cb);
 // Active again without a key press (e.g. the trackpad): the cat wakes up and sits
 static void cat_wake_work_cb(struct k_work *work) { set_cat_mode_all(CAT_SLEEP, CAT_SIT); }
 static K_WORK_DEFINE(cat_wake_work, cat_wake_work_cb);
+
+// Moves the jumping cat to the next frame until it lands
+static void cat_jump_work_cb(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(cat_jump_work, cat_jump_work_cb);
+
+static void cat_jump_work_cb(struct k_work *work) {
+    struct zmk_widget_screen *widget;
+    bool jumping = false;
+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+        cat_jump_step(&widget->state);
+        jumping |= widget->state.cat_jump != 0;
+        draw_top(widget->obj, widget->cbuf, &widget->state);
+    }
+    if (jumping) {
+        k_work_reschedule_for_queue(zmk_display_work_q(), &cat_jump_work,
+                                    K_MSEC(CAT_JUMP_FRAME_MS));
+    }
+}
+
+static bool cat_is_jumping(void) {
+    struct zmk_widget_screen *widget;
+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+        if (widget->state.cat_jump != 0) {
+            return true;
+        }
+    }
+    return false;
+}
 #endif
 
 /**
@@ -312,13 +340,31 @@ static void cat_status_update_cb(struct cat_status_state state) {
     if (state.pressed) {
         k_work_reschedule_for_queue(zmk_display_work_q(), &cat_stop_work, K_MSEC(CAT_STOP_MS));
     }
+    if (state.chord && !cat_is_jumping()) {
+        k_work_reschedule_for_queue(zmk_display_work_q(), &cat_jump_work, K_NO_WAIT);
+    }
 }
 
+// Runs in the event's context, so the held keys are tracked here and not on the display queue
 static struct cat_status_state cat_status_get_state(const zmk_event_t *eh) {
+    static uint64_t held;
+    static int64_t last_press;
     const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
-    return (struct cat_status_state){
-        .pressed = (ev != NULL) && ev->state,
-    };
+    struct cat_status_state state = {.pressed = false, .chord = false};
+    if (ev == NULL || ev->position >= 64) {
+        return state;
+    }
+    uint64_t bit = BIT64(ev->position);
+    if (!ev->state) {
+        held &= ~bit;
+        return state;
+    }
+    // A chord: another key is still held, and it went down just before this one
+    state.pressed = true;
+    state.chord = (held & ~bit) != 0 && ev->timestamp - last_press <= CAT_CHORD_MS;
+    held |= bit;
+    last_press = ev->timestamp;
+    return state;
 }
 
 ZMK_DISPLAY_WIDGET_LISTENER(widget_cat_status, struct cat_status_state,
