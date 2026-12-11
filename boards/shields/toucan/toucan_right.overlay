@@ -62,6 +62,7 @@
         scroll-angle = <30>; // The default angle (about 47 deg) is too big on toucan2 I think
         sensitivity = <100>;
         scroll-sensitivity = <100>;
+        zoom-initial-distance = <300>; // Pinch only when the fingers spread or close this far, so two-finger scrolling does not zoom
 
         filter-settings=<0x0B>;
         hold-time = <500>;
