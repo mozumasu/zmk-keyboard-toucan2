@@ -5,11 +5,13 @@
 
 // Layout ported from zmk-config-moNa2-v2 (config/mona2.keymap) for the 36-key Toucan2.
 // The 30 letter keys match moNa2. moNa2 keys without a position here go to the thumbs and combos:
-//   left thumbs:  CTRL/ESC, SPACE (hold: NUM, as on moNa2), CMD
-//   right thumbs: MINUS, SHIFT, GRAVE (layer 4)
+//   left thumbs:  CTRL/ESC, SPACE (hold: NUM, as on moNa2), ENTER
+//   right thumbs: MINUS (hold: FN), SHIFT, GRAVE (layer 4)
+//   FN: F = ', G = " (the left hand types quotes while the right thumb holds FN)
 //   A (hold) is ALT. ALT + NUM (e.g. for AeroSpace): hold A, then hold SPACE
 //   SHIFT is only on the right thumb (for SKK), and it stays SHIFT in NUM
-//   Z (hold) is CMD, so shortcuts such as browser back can be pressed without the CMD thumb.
+//   Z (hold) is CMD, so shortcuts such as browser back are pressed with the left pinky.
+//   The inner left thumb was a CMD key, but it was not used, so it is ENTER now.
 //   CMD + NUM: hold Z, then hold SPACE
 //   combos (BASE only, on pairs that are rarely typed in a row): X+C=TAB, C+V=Shift+TAB, L+;=', ;+/ (vertical)=\, M+,=+
 // While the trackpad is touched (MOUSE layer), the inner right thumb is a left click and the outer one is a right click.
@@ -49,14 +51,14 @@
             bindings = <&kp>, <&kp>;
         };
 
-        // Layer-tap for the letter keys. It stays a letter while typing fast.
-        hl: home_row_layer {
+        // Layer-tap for SPACE (NUM). No require-prior-idle-ms: CTRL, CMD (Z) or ALT (A) is pressed
+        // just before SPACE, and SPACE must still enter NUM then.
+        tl: thumb_layer {
             compatible = "zmk,behavior-hold-tap";
             #binding-cells = <2>;
             flavor = "balanced";
             tapping-term-ms = <200>;
             quick-tap-ms = <175>;
-            require-prior-idle-ms = <150>;
             bindings = <&mo>, <&kp>;
         };
     };
@@ -115,7 +117,7 @@
 &kp Q              &kp W  &kp E  &kp R  &kp T      &kp Y  &kp U  &lt 5 I    &kp O    &kp P
 &hm LEFT_ALT A     &kp S  &kp D  &kp F  &kp G      &kp H  &kp J  &kp K      &kp L    &lt 3 SEMI
 &hm LEFT_COMMAND Z  &kp X  &kp C  &kp V  &kp B      &kp N  &kp M  &kp COMMA  &kp DOT  &lt 6 SLASH
-      &mt LEFT_CONTROL ESC  &hl 2 SPACE  &kp LEFT_COMMAND      &kp MINUS  &kp LEFT_SHIFT  &lt 4 GRAVE
+      &mt LEFT_CONTROL ESC  &tl 2 SPACE  &kp ENTER      &lt 1 MINUS  &kp LEFT_SHIFT  &lt 4 GRAVE
             >;
         };
 
@@ -123,7 +125,7 @@
             display-name = "FN";
             bindings = <
 &trans  &trans  &trans  &trans  &trans      &kp F1  &kp F2  &kp F3  &kp F4   &kp F5
-&trans  &trans  &trans  &trans  &trans      &kp F6  &kp F7  &kp F8  &kp F9   &kp F10
+&trans  &trans  &trans  &kp SQT  &kp DQT      &kp F6  &kp F7  &kp F8  &kp F9   &kp F10
 &trans  &trans  &trans  &trans  &trans      &trans  &trans  &trans  &kp F12  &kp F11
                 &trans  &trans  &trans      &trans  &trans  &trans
             >;
@@ -134,8 +136,8 @@
             bindings = <
 &kp MINUS               &kp N7  &kp N8  &kp N9  &kp PLUS          &kp CARET         &kp AMPERSAND      &kp TILDE       &kp LEFT_PARENTHESIS  &kp RIGHT_PARENTHESIS
 &trans                  &kp N4  &kp N5  &kp N6  &kp ASTERISK      &kp EXCLAMATION   &kp AT_SIGN        &kp HASH        &kp DOLLAR            &kp PERCENT
-&kp SLASH               &kp N1  &kp N2  &kp N3  &kp N0            &kp LEFT_BRACKET  &kp RIGHT_BRACKET  &kp LEFT_BRACE  &kp RIGHT_BRACE       &kp BACKSLASH
-                           &trans  &trans        &trans      &kp UNDERSCORE    &trans             &kp EQUAL
+&trans                  &kp N1  &kp N2  &kp N3  &kp N0            &kp LEFT_BRACKET  &kp RIGHT_BRACKET  &kp LEFT_BRACE  &kp RIGHT_BRACE       &kp BACKSLASH
+                           &trans  &trans        &trans      &kp BACKSLASH     &trans             &kp EQUAL
             >;
         };
 

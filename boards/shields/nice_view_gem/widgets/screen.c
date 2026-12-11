@@ -12,6 +12,8 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #include <zmk/events/layer_state_changed.h>
 #include <zmk/events/usb_conn_state_changed.h>
 #include <zmk/events/wpm_state_changed.h>
+#include <zmk/events/position_state_changed.h>
+#include <zmk/events/keycode_state_changed.h>
 #include <zmk/battery.h>
 #include <zmk/ble.h>
 #include <zmk/display.h>
@@ -26,7 +28,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #include "battery_arc_peripheral.h"
 #include "profile_arc.h"
 #include "output_arc.h"
-#include "chart.h"
+#include "cat.h"
 #else
 #include "battery.h"
 #include "battery_peripheral.h"
@@ -67,7 +69,7 @@ static void draw_top(lv_obj_t *widget, lv_color_t cbuf[], const struct status_st
     // Draw widgets
     draw_output_status(canvas, state);
     #if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
-    draw_chart_status(canvas, state);
+    draw_cat_status(canvas, state);
     #endif
     draw_layer_status(canvas, state);
     draw_profile_status(canvas, state);
@@ -215,6 +217,62 @@ ZMK_SUBSCRIPTION(widget_output_status, zmk_usb_conn_state_changed);
 ZMK_SUBSCRIPTION(widget_output_status, zmk_ble_active_profile_changed);
 #endif
 
+#if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
+/**
+ * Cat mode changes that do not come from a key press. They run on the display work queue.
+ **/
+
+static void set_cat_mode_all(uint8_t from, uint8_t to) {
+    struct zmk_widget_screen *widget;
+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+        if (widget->state.cat_mode == from) {
+            widget->state.cat_mode = to;
+            draw_top(widget->obj, widget->cbuf, &widget->state);
+        }
+    }
+}
+
+// No key for CAT_STOP_MS: the walking cat sits down
+static void cat_stop_work_cb(struct k_work *work) { set_cat_mode_all(CAT_WALK, CAT_SIT); }
+static K_WORK_DELAYABLE_DEFINE(cat_stop_work, cat_stop_work_cb);
+
+// The keyboard went idle (CONFIG_ZMK_IDLE_TIMEOUT): the sitting cat falls asleep
+static void cat_sleep_work_cb(struct k_work *work) { set_cat_mode_all(CAT_SIT, CAT_SLEEP); }
+static K_WORK_DEFINE(cat_sleep_work, cat_sleep_work_cb);
+
+// Active again without a key press (e.g. the trackpad): the cat wakes up and sits
+static void cat_wake_work_cb(struct k_work *work) { set_cat_mode_all(CAT_SLEEP, CAT_SIT); }
+static K_WORK_DEFINE(cat_wake_work, cat_wake_work_cb);
+
+// Moves the jumping cat to the next frame until it lands
+static void cat_jump_work_cb(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(cat_jump_work, cat_jump_work_cb);
+
+static void cat_jump_work_cb(struct k_work *work) {
+    struct zmk_widget_screen *widget;
+    bool jumping = false;
+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+        cat_jump_step(&widget->state);
+        jumping |= widget->state.cat_jump != 0;
+        draw_top(widget->obj, widget->cbuf, &widget->state);
+    }
+    if (jumping) {
+        k_work_reschedule_for_queue(zmk_display_work_q(), &cat_jump_work,
+                                    K_MSEC(CAT_JUMP_FRAME_MS));
+    }
+}
+
+static bool cat_is_jumping(void) {
+    struct zmk_widget_screen *widget;
+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+        if (widget->state.cat_jump != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
 /**
  * Activity state handling for sleep screen
  **/
@@ -235,6 +293,9 @@ static int display_activity_event_handler(const zmk_event_t *eh) {
     switch (ev->state) {
     case ZMK_ACTIVITY_ACTIVE:
         set_sleep_screen_active(false);
+#if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
+        k_work_submit_to_queue(zmk_display_work_q(), &cat_wake_work);
+#endif
         // No need to force a redraw, it will happen automatically if really coming back from sleep (ACTIVE also comes after IDLE)
         //force_redraw_all_widgets();
         break;
@@ -246,8 +307,13 @@ static int display_activity_event_handler(const zmk_event_t *eh) {
         lv_task_handler();
         lv_refr_now(NULL);
         break;
+    case ZMK_ACTIVITY_IDLE:
+#if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
+        k_work_submit_to_queue(zmk_display_work_q(), &cat_sleep_work);
+#endif
+        break;
     default:
-        break; // ignore other states (like IDLE)
+        break;
     }
     return 0;
 }
@@ -257,30 +323,71 @@ ZMK_SUBSCRIPTION(nice_view_gem_display, zmk_activity_state_changed);
 
 #if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
 /**
- * WPM status
+ * Cat: walks while keys are pressed (on either half)
  */
-    static void set_chart_status(struct zmk_widget_screen *widget, struct chart_status_state state) {
-    widget->state.wpm = state.wpm;
+static void set_cat_status(struct zmk_widget_screen *widget, struct cat_status_state state) {
+    if (!state.pressed) {
+        return;
+    }
+    cat_step(&widget->state);
     draw_top(widget->obj, widget->cbuf, &widget->state);
 }
 
-static void chart_status_update_cb(struct chart_status_state state) {
+static void cat_status_update_cb(struct cat_status_state state) {
     struct zmk_widget_screen *widget;
     SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
-        set_chart_status(widget, state);
+        set_cat_status(widget, state);
+    }
+    if (state.pressed) {
+        k_work_reschedule_for_queue(zmk_display_work_q(), &cat_stop_work, K_MSEC(CAT_STOP_MS));
+    }
+    if (state.chord && !cat_is_jumping()) {
+        k_work_reschedule_for_queue(zmk_display_work_q(), &cat_jump_work, K_NO_WAIT);
     }
 }
 
-static struct chart_status_state chart_status_get_state(const zmk_event_t *eh) {
-    const struct zmk_wpm_state_changed *ev = as_zmk_wpm_state_changed(eh);
-    return (struct chart_status_state){
-        .wpm = (ev != NULL) ? ev->state : zmk_wpm_get_state(),
-    };
+// ZMK's combo.c sets this when a combo fires. A combo swallows its key presses, so the cat
+// never sees them as position events; a key code that comes with a new combo time is a combo.
+extern int64_t last_combo_timestamp;
+
+// Runs in the event's context, so the held keys are tracked here and not on the display queue
+static struct cat_status_state cat_status_get_state(const zmk_event_t *eh) {
+    static uint64_t held;
+    static int64_t last_press;
+    static int64_t seen_combo = INT32_MIN;
+    struct cat_status_state state = {.pressed = false, .chord = false};
+
+    const struct zmk_keycode_state_changed *kc = as_zmk_keycode_state_changed(eh);
+    if (kc != NULL) {
+        if (kc->state && last_combo_timestamp != seen_combo) {
+            seen_combo = last_combo_timestamp;
+            state.pressed = true;
+            state.chord = true;
+        }
+        return state;
+    }
+
+    const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
+    if (ev == NULL || ev->position >= 64) {
+        return state;
+    }
+    uint64_t bit = BIT64(ev->position);
+    if (!ev->state) {
+        held &= ~bit;
+        return state;
+    }
+    // A chord: another key is still held, and it went down just before this one
+    state.pressed = true;
+    state.chord = (held & ~bit) != 0 && ev->timestamp - last_press <= CAT_CHORD_MS;
+    held |= bit;
+    last_press = ev->timestamp;
+    return state;
 }
 
-ZMK_DISPLAY_WIDGET_LISTENER(widget_chart_status, struct chart_status_state,
-                            chart_status_update_cb, chart_status_get_state);
-ZMK_SUBSCRIPTION(widget_chart_status, zmk_wpm_state_changed);
+ZMK_DISPLAY_WIDGET_LISTENER(widget_cat_status, struct cat_status_state,
+                            cat_status_update_cb, cat_status_get_state);
+ZMK_SUBSCRIPTION(widget_cat_status, zmk_position_state_changed);
+ZMK_SUBSCRIPTION(widget_cat_status, zmk_keycode_state_changed);
 #endif
 
 /**
@@ -302,7 +409,7 @@ int zmk_widget_screen_init(struct zmk_widget_screen *widget, lv_obj_t *parent) {
     widget_output_status_init();
 
     #if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
-    widget_chart_status_init();
+    widget_cat_status_init();
     #endif
 
     return 0;
