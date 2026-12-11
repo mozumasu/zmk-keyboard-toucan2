@@ -71,6 +71,7 @@
         two-finger-tap;
         single-tap;
         press-and-hold;
+        tap-drag;
         //swipes;
         three-finger-swipe;
         three-finger-swipe-throttle-ms = <1200>;

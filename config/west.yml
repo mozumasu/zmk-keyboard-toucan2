@@ -8,6 +8,8 @@ manifest:
       url-base: https://github.com/geeksville
     - name: beekeeb
       url-base: https://github.com/beekeeb
+    - name: mozumasu
+      url-base: https://github.com/mozumasu
   projects:
     - name: zmk
       remote: zmkfirmware
@@ -17,8 +19,8 @@ manifest:
       remote: caksoylar
       revision: v0.3
     - name: zmk_driver_azoteq
-      remote: beekeeb
-      revision: main
+      remote: mozumasu
+      revision: feat/tap-drag
     - name: zmk-input-zoom
       remote: beekeeb
       revision: main
