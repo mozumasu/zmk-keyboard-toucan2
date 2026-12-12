@@ -289,22 +289,26 @@ path.combo {
 <text x="0" y="24" class="key hold layer-activator">BT</text>
 </a></g>
 <g class="combo combopos-0">
+<rect rx="6" ry="6" x="42" y="141" width="28" height="26" class="combo"/>
+<text x="56" y="154" class="combo tap">Gui+Z</text>
+</g>
+<g class="combo combopos-1">
 <rect rx="6" ry="6" x="98" y="130" width="28" height="26" class="combo"/>
 <text x="112" y="143" class="combo tap">TAB</text>
 </g>
-<g class="combo combopos-1">
+<g class="combo combopos-2">
 <rect rx="6" ry="6" x="154" y="130" width="28" height="26" class="combo"/>
 <text x="168" y="143" class="combo tap">Sft+TAB</text>
 </g>
-<g class="combo combopos-2">
+<g class="combo combopos-3">
 <rect rx="6" ry="6" x="602" y="85" width="28" height="26" class="combo"/>
 <text x="616" y="98" class="combo tap">&#x27;</text>
 </g>
-<g class="combo combopos-3">
+<g class="combo combopos-4">
 <rect rx="6" ry="6" x="630" y="120" width="28" height="26" class="combo"/>
 <text x="644" y="133" class="combo tap">\</text>
 </g>
-<g class="combo combopos-4">
+<g class="combo combopos-5">
 <rect rx="6" ry="6" x="490" y="130" width="28" height="26" class="combo"/>
 <text x="504" y="143" class="combo tap">+</text>
 </g>

@@ -260,6 +260,9 @@ layers:
   - {t: ▽, type: trans}
   - {t: ▽, type: trans}
 combos:
+- p: [20, 21]
+  k: Gui+Z
+  l: [BASE]
 - p: [21, 22]
   k: TAB
   l: [BASE]
