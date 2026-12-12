@@ -74,6 +74,8 @@
   .frame canvas { background: var(--lcd); image-rendering: pixelated; border-radius: 3px; }
   .frame .name { font-family: ui-monospace, monospace; }
   .frame .dirty { color: var(--accent); font-size: 12px; }
+  .frame.hidden canvas, .frame.hidden .name { opacity: 0.35; }
+  .frame .eye { margin-left: auto; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
   #grid { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; max-width: 100%; }
   #screen { display: block; image-rendering: pixelated; background: var(--lcd); margin: 0 auto; cursor: pointer; }
   .player { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
@@ -109,6 +111,7 @@
       <button id="addRoll">転がるコマを足す</button>
       <button id="delRoll">最後のコマを消す</button>
     </div>
+    <p class="hint">「隠す」を押した転がるコマは、プレビューの再生と重ね表示で飛ばします。ファイルは消さないので、ダウンロードとキーボードの絵には残ります。</p>
   </section>
 
   <section>
@@ -171,6 +174,8 @@ let W = 39, H = 39;
 let frames = {};       // name -> Uint8Array(W*H), 1 is a lit pixel
 let original = {};     // name -> text as loaded, to show which frames changed
 let current = "sit";
+// Roll frames skipped by the preview and the onion skins. Only the editor uses this.
+let hiddenFrames = new Set(JSON.parse(localStorage.getItem(STORE + "-hidden") || "[]"));
 let tool = "pen";
 const undoStack = [], redoStack = [];
 
@@ -179,6 +184,17 @@ const status = (msg) => { $("status").textContent = msg; };
 
 function rollNames() {
   return Object.keys(frames).filter((n) => /^roll\d+$/.test(n)).sort((a, b) => a.slice(4) - b.slice(4));
+}
+// The roll frames the preview plays. `keep` stays in the list even when hidden, so that a hidden frame
+// being edited still shows its neighbours.
+function shownRolls(keep) {
+  return rollNames().filter((n) => !hiddenFrames.has(n) || n === keep);
+}
+function toggleHidden(name) {
+  if (hiddenFrames.has(name)) hiddenFrames.delete(name); else hiddenFrames.add(name);
+  localStorage.setItem(STORE + "-hidden", JSON.stringify([...hiddenFrames]));
+  refresh();
+  drawScreen();
 }
 function orderedNames() {
   return [...(frames.sit ? ["sit"] : []), ...rollNames(), ...(frames.sleep ? ["sleep"] : [])];
@@ -328,13 +344,13 @@ function drawGrid() {
   gctx.strokeStyle = "#c0392b"; gctx.beginPath(); gctx.moveTo(0, H * CELL + 0.5); gctx.lineTo(W * CELL, H * CELL + 0.5); gctx.stroke();
 }
 function nextFrame(name) {
-  const rolls = rollNames();
+  const rolls = shownRolls(name);
   const i = rolls.indexOf(name);
   if (i >= 0) return rolls.length > 1 ? rolls[(i + 1) % rolls.length] : null;
   return name === "sit" ? "sleep" : null;
 }
 function previousFrame(name) {
-  const rolls = rollNames();
+  const rolls = shownRolls(name);
   const i = rolls.indexOf(name);
   if (i > 0) return rolls[i - 1];
   if (i === 0) return rolls[rolls.length - 1] !== name ? rolls[rolls.length - 1] : null;
@@ -407,7 +423,8 @@ function refresh() {
   const list = $("frameList"); list.innerHTML = "";
   for (const name of orderedNames()) {
     const el = document.createElement("div");
-    el.className = "frame" + (name === current ? " sel" : "");
+    const hidden = hiddenFrames.has(name);
+    el.className = "frame" + (name === current ? " sel" : "") + (hidden ? " hidden" : "");
     el.appendChild(thumb(frames[name], 1.5));
     const label = document.createElement("div");
     const changed = original[name] !== toText(frames[name]);
@@ -415,6 +432,13 @@ function refresh() {
       `<div class="status">${name === "sit" ? "座る・ジャンプ" : name === "sleep" ? "寝る" : "転がる"}</div>` +
       (changed ? `<div class="dirty">直したコマ</div>` : "");
     el.appendChild(label);
+    if (/^roll\d+$/.test(name)) {
+      const eye = document.createElement("button");
+      eye.className = "eye";
+      eye.textContent = hidden ? "表示する" : "隠す";
+      eye.onclick = (e) => { e.stopPropagation(); toggleHidden(name); };
+      el.appendChild(eye);
+    }
     el.onclick = () => { current = name; refresh(); save(); };
     list.appendChild(el);
   }
@@ -455,7 +479,7 @@ function stateAt(t) {
 function drawScreen() {
   sctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--lcd");
   sctx.fillRect(0, 0, screen.width, screen.height);
-  const rolls = rollNames();
+  const rolls = shownRolls();
   const rolling = sim.mode === "roll" && rolls.length;
   const name = rolling ? rolls[sim.t % rolls.length] : sim.mode;
   const { x: cx, dir } = rolling ? stateAt(sim.t) : { x: 0, dir: -1 };
