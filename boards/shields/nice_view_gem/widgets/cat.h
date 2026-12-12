@@ -14,7 +14,7 @@
 
 /* The cat walks CAT_STEP_PX per key press and turns around at either edge. */
 #define CAT_STEP_PX 3
-#define CAT_X_MAX (120 - 44)
+#define CAT_X_MAX (120 - 39)
 
 /* The cat stops walking when no key is pressed for this long. */
 #define CAT_STOP_MS 700
