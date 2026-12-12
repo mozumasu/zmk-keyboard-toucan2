@@ -117,7 +117,8 @@
       <button id="toolEraser">消しゴム (E)</button>
       <button id="undo">元に戻す (⌘Z)</button>
       <button id="redo">やり直す (⇧⌘Z)</button>
-      <label><input type="checkbox" id="onion" checked> 前のコマを薄く出す</label>
+      <label><input type="checkbox" id="onion" checked> 前のコマを薄い青で出す</label>
+      <label><input type="checkbox" id="onionNext"> 次のコマを薄い赤で出す</label>
     </div>
     <canvas id="grid"></canvas>
     <p class="hint">左クリックで塗り、右クリックか消しゴムで消します。左向きの絵だけを描きます。右向きは左右を反転して作ります。</p>
@@ -290,13 +291,13 @@ function resizeGrid() {
 function drawGrid() {
   const px = frames[current];
   gctx.fillStyle = "#fff"; gctx.fillRect(0, 0, grid.width, grid.height);
-  if ($("onion").checked) {
-    const prev = previousFrame(current);
-    if (prev) {
-      gctx.fillStyle = "rgba(47,95,208,0.18)";
-      for (let i = 0; i < W * H; i++) if (frames[prev][i]) gctx.fillRect((i % W) * CELL, Math.floor(i / W) * CELL, CELL, CELL);
-    }
-  }
+  const ghost = (name, color) => {
+    if (!name) return;
+    gctx.fillStyle = color;
+    for (let i = 0; i < W * H; i++) if (frames[name][i]) gctx.fillRect((i % W) * CELL, Math.floor(i / W) * CELL, CELL, CELL);
+  };
+  if ($("onionNext").checked) ghost(nextFrame(current), "rgba(208,47,47,0.18)");
+  if ($("onion").checked) ghost(previousFrame(current), "rgba(47,95,208,0.18)");
   gctx.fillStyle = "#1d1d1b";
   for (let i = 0; i < W * H; i++) if (px[i]) gctx.fillRect((i % W) * CELL, Math.floor(i / W) * CELL, CELL, CELL);
   gctx.strokeStyle = "#e4e2dc"; gctx.lineWidth = 1; gctx.beginPath();
@@ -305,6 +306,12 @@ function drawGrid() {
   gctx.stroke();
   // ground line: every picture should touch the bottom edge
   gctx.strokeStyle = "#c0392b"; gctx.beginPath(); gctx.moveTo(0, H * CELL + 0.5); gctx.lineTo(W * CELL, H * CELL + 0.5); gctx.stroke();
+}
+function nextFrame(name) {
+  const rolls = rollNames();
+  const i = rolls.indexOf(name);
+  if (i >= 0) return rolls.length > 1 ? rolls[(i + 1) % rolls.length] : null;
+  return name === "sit" ? "sleep" : null;
 }
 function previousFrame(name) {
   const rolls = rollNames();
@@ -478,6 +485,7 @@ $("toolEraser").onclick = () => setTool("eraser");
 $("undo").onclick = undo;
 $("redo").onclick = redo;
 $("onion").onchange = drawGrid;
+$("onionNext").onchange = drawGrid;
 // The copied frame is kept as text, so that it survives switching frames and reloading the page.
 let copied = JSON.parse(localStorage.getItem(STORE + "-copied") || "null");
 function updatePasteButton() {
