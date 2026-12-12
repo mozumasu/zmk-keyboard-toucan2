@@ -4,8 +4,7 @@
 
 /*
  * A round seal that lives where the WPM chart used to be.
- * It rolls forward, face first, while keys are pressed: each key press turns it an eighth of a turn,
- * so that partway through the turn its face is on the ground.
+ * While keys are pressed it curls up into a ball and rolls forward, face first: each key press shows the next frame.
  * It turns around at either edge, sits upright when typing stops,
  * and closes its eye when the keyboard is idle. It jumps when two keys are pressed together or a combo fires.
  * The blue body is drawn with sparse dots and the cream belly is left blank.
@@ -48,7 +47,7 @@ void draw_cat_status(lv_obj_t *canvas, const struct status_state *state) {
     bool right = state->cat_dir == CAT_DIR_RIGHT;
     const lv_img_dsc_t *img;
     if (state->cat_jump != 0) {
-        img = right ? cat_roll_r[0] : cat_roll_l[0];
+        img = right ? &cat_sit_r : &cat_sit_l;
     } else switch (state->cat_mode) {
     case CAT_WALK:
         img = right ? cat_roll_r[state->cat_frame % CAT_ROLL_FRAMES]
@@ -58,7 +57,7 @@ void draw_cat_status(lv_obj_t *canvas, const struct status_state *state) {
         img = right ? &cat_sleep_r : &cat_sleep_l;
         break;
     default:
-        img = right ? cat_roll_r[0] : cat_roll_l[0];
+        img = right ? &cat_sit_r : &cat_sit_l;
         break;
     }
 

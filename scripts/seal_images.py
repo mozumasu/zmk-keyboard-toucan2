@@ -3,7 +3,8 @@
 
 Each picture in boards/shields/nice_view_gem/assets/seal/ is drawn facing left,
 one text line per pixel row: '#' is a lit pixel and '.' is a blank one.
-rollN.txt are the rolling frames in order (roll0.txt is the seal sitting upright),
+sit.txt is the seal sitting upright, shown when typing stops and while it jumps,
+rollN.txt are the frames it cycles through while rolling, in order,
 and sleep.txt is the picture shown while the keyboard is idle.
 All pictures must have the same width and height.
 
@@ -72,11 +73,12 @@ def main():
     )
     if [int(p.stem[4:]) for p in rolls] != list(range(len(rolls))) or not rolls:
         sys.exit(f"{SRC_DIR}: need roll0.txt, roll1.txt, ... numbered without gaps")
-    sleep = SRC_DIR / "sleep.txt"
-    if not sleep.exists():
-        sys.exit(f"{sleep}: missing")
+    still = [SRC_DIR / "sit.txt", SRC_DIR / "sleep.txt"]
+    for path in still:
+        if not path.exists():
+            sys.exit(f"{path}: missing")
 
-    pictures = [(p.stem, read_picture(p)) for p in rolls] + [("sleep", read_picture(sleep))]
+    pictures = [(p.stem, read_picture(p)) for p in rolls] + [(p.stem, read_picture(p)) for p in still]
     height = len(pictures[0][1])
     width = len(pictures[0][1][0]) if height else 0
     for name, rows in pictures:
