@@ -23,6 +23,12 @@ include:
     shield: toucan_left rgbled_adapter nice_view_gem
     snippet: studio-rpc-usb-uart
     cmake-args: -DCONFIG_ZMK_STUDIO=y
+  # The same left half with the cat instead of the seal on the status screen
+  - board: seeeduino_xiao_ble
+    shield: toucan_left rgbled_adapter nice_view_gem
+    snippet: studio-rpc-usb-uart
+    cmake-args: -DCONFIG_ZMK_STUDIO=y -DCONFIG_TOUCAN_MASCOT_CAT=y
+    artifact-name: toucan_left_cat
   - board: seeeduino_xiao_ble
     shield: toucan_right rgbled_adapter
   - board: seeeduino_xiao_ble

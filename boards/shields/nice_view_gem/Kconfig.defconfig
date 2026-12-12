@@ -5,6 +5,10 @@ config TOUCAN_STATUS_SCREEN
     default 2
     range 0 2
 
+config TOUCAN_MASCOT_CAT
+    bool "Show the cat instead of the seal on status screen style 2"
+    default n
+
 config LV_Z_VDB_SIZE
     default 100
 
