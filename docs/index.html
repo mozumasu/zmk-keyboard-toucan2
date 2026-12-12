@@ -203,17 +203,32 @@ function toText(px) {
   return s;
 }
 
-function setFrames(entries) {
+function changedNames() {
+  return orderedNames().filter((n) => original[n] !== toText(frames[n]));
+}
+// Asks before throwing away edits that have not been downloaded. Returns false to keep them.
+function confirmDiscard(names) {
+  const lost = changedNames().filter((n) => names === undefined || names.includes(n));
+  return !lost.length || confirm(`直したコマ（${lost.map((n) => n + ".txt").join("、")}）は消えます。読み込みますか？`);
+}
+
+// merge: put the given frames over the current ones and keep the rest, when the sizes match.
+function setFrames(entries, merge = false) {
   const parsed = entries.map(([name, text]) => [name, text, parse(text)]);
   const { w, h } = parsed[0][2];
   for (const [name, , p] of parsed) {
     if (p.w !== w || p.h !== h) throw new Error(`${name}.txt の大きさが ${w}×${h} ではありません`);
   }
+  const keep = merge && Object.keys(frames).length && w === W && h === H;
+  if (!keep) { frames = {}; original = {}; }
   W = w; H = h;
-  frames = {}; original = {};
-  for (const [name, text, p] of parsed) { frames[name] = p.px; original[name] = toText(p.px); }
-  current = frames.sit ? "sit" : orderedNames()[0];
-  undoStack.length = 0; redoStack.length = 0;
+  for (const [name, , p] of parsed) { frames[name] = p.px; original[name] = toText(p.px); }
+  if (!keep || !frames[current]) current = frames.sit ? "sit" : orderedNames()[0];
+  const names = new Set(parsed.map(([name]) => name));
+  const stale = ([name]) => !keep || names.has(name);
+  for (const stack of [undoStack, redoStack]) {
+    for (let i = stack.length - 1; i >= 0; i--) if (stale(stack[i])) stack.splice(i, 1);
+  }
   resizeGrid();
   refresh();
   save();
@@ -222,6 +237,7 @@ function setFrames(entries) {
 
 async function loadFromGitHub() {
   const branch = $("branch").value.trim() || "main";
+  if (!confirmDiscard()) return;
   status("読み込み中…");
   try {
     let names;
@@ -235,7 +251,9 @@ async function loadFromGitHub() {
       names = ["sit.txt", "sleep.txt"];
       for (let i = 0; i < 64; i++) names.push(`roll${i}.txt`);
     }
-    const raw = `https://raw.githubusercontent.com/${REPO}/${encodeURIComponent(branch)}/${DIR}/`;
+    // Keep the slashes of a branch such as feat/foo: raw.githubusercontent.com does not decode %2F.
+    const ref = branch.split("/").map(encodeURIComponent).join("/");
+    const raw = `https://raw.githubusercontent.com/${REPO}/${ref}/${DIR}/`;
     const got = await Promise.all(names.map(async (n) => {
       const r = await fetch(raw + n);
       return r.ok ? [n.replace(/\.txt$/, ""), await r.text()] : null;
@@ -254,8 +272,10 @@ async function loadFromFiles(fileList) {
     const entries = await Promise.all([...fileList].map(async (f) => [f.name.replace(/\.txt$/, ""), await f.text()]));
     const bad = entries.filter(([n]) => !/^(sit|sleep|roll\d+)$/.test(n));
     if (bad.length) throw new Error(`名前は sit.txt、sleep.txt、roll0.txt… にしてください: ${bad.map(([n]) => n).join(", ")}`);
-    setFrames(entries);
-    status(`${entries.length} コマを開きました`);
+    const sameSize = Object.keys(frames).length && entries.every(([, t]) => { const p = parse(t); return p.w === W && p.h === H; });
+    if (!confirmDiscard(sameSize ? entries.map(([n]) => n) : undefined)) return;
+    setFrames(entries, true);
+    status(`${entries.length} コマを開きました。開かなかったコマはそのまま残しています`);
   } catch (e) {
     status(`開けませんでした: ${e.message}`);
   }
@@ -526,12 +546,15 @@ $("delRoll").onclick = () => {
   const name = rolls[rolls.length - 1];
   if (!confirm(`${name}.txt を消しますか？ リポジトリでも同じファイルを消してください。`)) return;
   delete frames[name]; delete original[name];
+  for (const stack of [undoStack, redoStack]) {
+    for (let i = stack.length - 1; i >= 0; i--) if (stack[i][0] === name) stack.splice(i, 1);
+  }
   if (current === name) current = rolls[rolls.length - 2];
   refresh(); save();
 };
 $("dlOne").onclick = () => download(`${current}.txt`, toText(frames[current]));
 $("dlAll").onclick = () => {
-  const changed = orderedNames().filter((n) => original[n] !== toText(frames[n]));
+  const changed = changedNames();
   if (!changed.length) { status("直したコマはありません"); return; }
   changed.forEach((n, i) => setTimeout(() => download(`${n}.txt`, toText(frames[n])), i * 300));
   status(`${changed.length} コマをダウンロードしました`);

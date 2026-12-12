@@ -42,5 +42,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add boards/shields/nice_view_gem/widgets/seal_images.h
           git commit -m "chore: 🤖 液晶のアザラシの絵から seal_images.h を作り直す"
-          git push
+          # Another push may land while this job runs: put the commit on top of it before pushing.
+          for attempt in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 5
+          done
           gh workflow run build.yml --ref "${GITHUB_REF_NAME}"
