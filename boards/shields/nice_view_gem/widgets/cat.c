@@ -3,18 +3,26 @@
 #include "cat.h"
 
 /*
- * A round seal that lives where the WPM chart used to be.
- * While keys are pressed it curls up into a ball and rolls forward, face first: each key press shows the next frame.
- * It turns around at either edge, sits upright when typing stops,
- * and closes its eye when the keyboard is idle. It jumps when two keys are pressed together or a combo fires.
- * Only the outlines are drawn: the blue body and the cream belly are both left blank.
- * Every picture sits in a 39x39 box, touching its bottom edge, so that the rolling frames share one ground line.
- * The pictures are drawn as text in assets/seal/ and turned into seal_images.h by scripts/seal_images.py.
+ * A character that lives where the WPM chart used to be: a round seal, or a cat with CONFIG_TOUCAN_MASCOT_CAT.
+ * It moves while keys are pressed, turns around at either edge, stops when typing stops,
+ * and sleeps when the keyboard is idle. It jumps when two keys are pressed together or a combo fires.
+ *
+ * The seal curls up into a ball and rolls forward, face first: each key press shows the next frame.
+ * It sits upright when typing stops and closes its eye when idle. Only the outlines are drawn.
+ * Every seal picture sits in a 39x39 box, touching its bottom edge, so that the rolling frames share one ground line.
+ * The seal pictures are drawn as text in assets/seal/ and turned into seal_images.h by scripts/seal_images.py.
+ *
+ * The cat walks with two alternating frames, stands still when typing stops and lies down to sleep.
  */
+#if IS_ENABLED(CONFIG_TOUCAN_MASCOT_CAT)
+#include "cat_images.h"
+#define CAT_Y 76
+#else
 #include "seal_images.h"
+#define CAT_Y 71
+#endif
 
 #define CAT_LEFT 12
-#define CAT_Y 71
 
 void cat_step(struct status_state *state) {
     state->cat_mode = CAT_WALK;
@@ -46,6 +54,25 @@ void cat_jump_step(struct status_state *state) {
 void draw_cat_status(lv_obj_t *canvas, const struct status_state *state) {
     bool right = state->cat_dir == CAT_DIR_RIGHT;
     const lv_img_dsc_t *img;
+#if IS_ENABLED(CONFIG_TOUCAN_MASCOT_CAT)
+    if (state->cat_jump != 0) {
+        img = right ? &cat_walk0_r : &cat_walk0_l;
+    } else switch (state->cat_mode) {
+    case CAT_WALK:
+        if (state->cat_frame % 2 == 0) {
+            img = right ? &cat_walk0_r : &cat_walk0_l;
+        } else {
+            img = right ? &cat_walk1_r : &cat_walk1_l;
+        }
+        break;
+    case CAT_SLEEP:
+        img = right ? &cat_sleep_r : &cat_sleep_l;
+        break;
+    default:
+        img = right ? &cat_stand_r : &cat_stand_l;
+        break;
+    }
+#else
     if (state->cat_jump != 0) {
         img = right ? &cat_sit_r : &cat_sit_l;
     } else switch (state->cat_mode) {
@@ -60,6 +87,7 @@ void draw_cat_status(lv_obj_t *canvas, const struct status_state *state) {
         img = right ? &cat_sit_r : &cat_sit_l;
         break;
     }
+#endif
 
     lv_draw_img_dsc_t img_dsc;
     lv_draw_img_dsc_init(&img_dsc);
