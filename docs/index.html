@@ -75,7 +75,10 @@
   .frame .name { font-family: ui-monospace, monospace; }
   .frame .dirty { color: var(--accent); font-size: 12px; }
   #grid { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; max-width: 100%; }
-  #screen { display: block; image-rendering: pixelated; background: var(--lcd); margin: 0 auto; }
+  #screen { display: block; image-rendering: pixelated; background: var(--lcd); margin: 0 auto; cursor: pointer; }
+  .player { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  .player input[type="range"] { flex: 1; }
+  .player .pos { font: 12px ui-monospace, monospace; color: var(--muted); min-width: 92px; text-align: right; }
   .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
   .status { color: var(--muted); font-size: 12px; }
   label { display: inline-flex; gap: 4px; align-items: center; }
@@ -129,12 +132,19 @@
 
   <section>
     <h2>液晶のプレビュー</h2>
-    <canvas id="screen"></canvas>
+    <canvas id="screen" title="クリックで一時停止・再生"></canvas>
+    <div class="player">
+      <button id="toggle" title="一時停止・再生 (スペース)">⏸</button>
+      <button id="stepBack" title="1 コマ戻る (←)">◀</button>
+      <button id="stepFwd" title="1 コマ進む (→)">▶</button>
+      <input type="range" id="seek" min="0" value="0" aria-label="再生位置">
+      <span class="pos" id="pos"></span>
+    </div>
     <div class="row" style="margin-top:8px">
       <button id="play" class="on">転がる</button>
       <button id="sit">座る</button>
       <button id="sleep">寝る</button>
-      <label>速さ <input type="range" id="speed" min="60" max="400" value="150"></label>
+      <label>速さ <input type="range" id="speed" min="1" max="10" value="5"></label>
     </div>
     <h2 style="margin-top:12px">保存</h2>
     <div class="row">
@@ -393,38 +403,65 @@ function download(name, text) {
 const screen = $("screen"), sctx = screen.getContext("2d");
 const SCALE = 2;
 screen.width = SCREEN_W * SCALE; screen.height = SCREEN_H * SCALE;
-const sim = { mode: "roll", x: 0, dir: 1, frame: 0 };
+// The preview replays one trip to the right edge and back, one step per key press.
+// sim.t is the step in that trip; the seek bar moves it.
+const sim = { mode: "roll", t: 0, playing: true };
+function tripLength() {
+  const max = X_SPAN - W;
+  let x = 0, dir = 1, n = 0;
+  do { [x, dir] = step(x, dir, max); n++; } while (!(x === 0 && dir === 1) && n < 10000);
+  return n;
+}
+function step(x, dir, max) {
+  if (dir > 0) return x + STEP_PX >= max ? [max, -1] : [x + STEP_PX, 1];
+  return x <= STEP_PX ? [0, 1] : [x - STEP_PX, -1];
+}
+function stateAt(t) {
+  const max = X_SPAN - W;
+  let x = 0, dir = 1;
+  for (let i = 0; i < t; i++) [x, dir] = step(x, dir, max);
+  return { x, dir };
+}
 function drawScreen() {
   sctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--lcd");
   sctx.fillRect(0, 0, screen.width, screen.height);
-  const name = sim.mode === "roll" ? rollNames()[sim.frame % rollNames().length] : sim.mode;
-  const px = frames[name]; if (!px) return;
-  const right = sim.dir > 0;
-  const ox = CAT_LEFT + sim.x;
-  sctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--lcd-ink");
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (!px[y * W + (right ? W - 1 - x : x)]) continue;
-    sctx.fillRect((ox + x) * SCALE, (CAT_Y + y) * SCALE, SCALE, SCALE);
-  }
-  sctx.fillStyle = "rgba(34,38,29,0.25)";
-  sctx.fillRect(0, (CAT_Y + H) * SCALE, screen.width, 1);
-}
-function stepSim() {
-  if (sim.mode === "roll" && rollNames().length) {
-    sim.frame++;
-    const max = X_SPAN - W;
-    if (sim.dir > 0) {
-      if (sim.x + STEP_PX >= max) { sim.x = max; sim.dir = -1; } else sim.x += STEP_PX;
-    } else {
-      if (sim.x <= STEP_PX) { sim.x = 0; sim.dir = 1; } else sim.x -= STEP_PX;
+  const rolls = rollNames();
+  const rolling = sim.mode === "roll" && rolls.length;
+  const name = rolling ? rolls[sim.t % rolls.length] : sim.mode;
+  const { x: cx, dir } = rolling ? stateAt(sim.t) : { x: 0, dir: -1 };
+  const px = frames[name];
+  if (px) {
+    const right = dir > 0, ox = CAT_LEFT + cx;
+    sctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--lcd-ink");
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!px[y * W + (right ? W - 1 - x : x)]) continue;
+      sctx.fillRect((ox + x) * SCALE, (CAT_Y + y) * SCALE, SCALE, SCALE);
     }
+    sctx.fillStyle = "rgba(34,38,29,0.25)";
+    sctx.fillRect(0, (CAT_Y + H) * SCALE, screen.width, 1);
   }
-  drawScreen();
-  setTimeout(stepSim, +$("speed").value);
+  $("seek").max = tripLength() - 1;
+  $("seek").value = sim.t;
+  $("seek").disabled = !rolling;
+  $("pos").textContent = name ? `${name} ${rolling ? (dir > 0 ? "→" : "←") : ""}` : "";
+  $("toggle").textContent = sim.playing ? "⏸" : "▶";
+  $("toggle").title = sim.playing ? "一時停止 (スペース)" : "再生 (スペース)";
 }
+function advance(d) {
+  const n = tripLength();
+  sim.t = ((sim.t + d) % n + n) % n;
+}
+let timer = null;
+function tick() {
+  if (sim.playing && sim.mode === "roll") advance(1);
+  drawScreen();
+  timer = setTimeout(tick, 440 - 40 * +$("speed").value);
+}
+function setPlaying(on) { sim.playing = on; drawScreen(); }
 function setMode(m) {
   sim.mode = m;
   for (const [id, mode] of [["play", "roll"], ["sit", "sit"], ["sleep", "sleep"]]) $(id).classList.toggle("on", m === mode);
+  drawScreen();
 }
 
 /* ---------- wiring ---------- */
@@ -467,17 +504,25 @@ $("dlAll").onclick = () => {
   status(`${changed.length} コマをダウンロードしました`);
 };
 $("play").onclick = () => setMode("roll");
+screen.onclick = () => setPlaying(!sim.playing);
+$("toggle").onclick = () => setPlaying(!sim.playing);
+$("stepBack").onclick = () => { setPlaying(false); advance(-1); drawScreen(); };
+$("stepFwd").onclick = () => { setPlaying(false); advance(1); drawScreen(); };
+$("seek").oninput = (e) => { sim.playing = false; sim.t = +e.target.value; drawScreen(); };
 $("sit").onclick = () => setMode("sit");
 $("sleep").onclick = () => setMode("sleep");
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if (e.key === " ") { e.preventDefault(); setPlaying(!sim.playing); }
+  else if (e.key === "ArrowLeft") { setPlaying(false); advance(-1); drawScreen(); }
+  else if (e.key === "ArrowRight") { setPlaying(false); advance(1); drawScreen(); }
   else if (e.key === "p") setTool("pen");
   else if (e.key === "e") setTool("eraser");
 });
 
 if (!restore()) loadFromGitHub();
-stepSim();
+tick();
 </script>
 </body>
 </html>
