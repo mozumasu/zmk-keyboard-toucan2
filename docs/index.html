@@ -190,9 +190,18 @@ function rollNames() {
 function shownRolls(keep) {
   return rollNames().filter((n) => !hiddenFrames.has(n) || n === keep);
 }
-function toggleHidden(name) {
-  if (hiddenFrames.has(name)) hiddenFrames.delete(name); else hiddenFrames.add(name);
+function saveHidden() {
   localStorage.setItem(STORE + "-hidden", JSON.stringify([...hiddenFrames]));
+}
+function toggleHidden(name) {
+  if (hiddenFrames.has(name)) {
+    hiddenFrames.delete(name);
+  } else {
+    // The preview needs at least one roll frame to play.
+    if (!shownRolls().some((n) => n !== name)) { status("転がるコマを 1 つは残してください"); return; }
+    hiddenFrames.add(name);
+  }
+  saveHidden();
   refresh();
   drawScreen();
 }
@@ -236,7 +245,7 @@ function setFrames(entries, merge = false) {
     if (p.w !== w || p.h !== h) throw new Error(`${name}.txt の大きさが ${w}×${h} ではありません`);
   }
   const keep = merge && Object.keys(frames).length && w === W && h === H;
-  if (!keep) { frames = {}; original = {}; }
+  if (!keep) { frames = {}; original = {}; hiddenFrames.clear(); saveHidden(); }
   W = w; H = h;
   for (const [name, , p] of parsed) { frames[name] = p.px; original[name] = toText(p.px); }
   if (!keep || !frames[current]) current = frames.sit ? "sit" : orderedNames()[0];
@@ -349,8 +358,9 @@ function nextFrame(name) {
   if (i >= 0) return rolls.length > 1 ? rolls[(i + 1) % rolls.length] : null;
   return name === "sit" ? "sleep" : null;
 }
-function previousFrame(name) {
-  const rolls = shownRolls(name);
+// all: count hidden frames too, for actions that change frames rather than show them.
+function previousFrame(name, all = false) {
+  const rolls = all ? rollNames() : shownRolls(name);
   const i = rolls.indexOf(name);
   if (i > 0) return rolls[i - 1];
   if (i === 0) return rolls[rolls.length - 1] !== name ? rolls[rolls.length - 1] : null;
@@ -552,7 +562,7 @@ function pasteFrame() {
 }
 $("copyFrame").onclick = copyFrame;
 $("pasteFrame").onclick = pasteFrame;
-$("copyPrev").onclick = () => { const p = previousFrame(current); if (p) { pushUndo(); frames[current] = frames[p].slice(); refresh(); save(); } };
+$("copyPrev").onclick = () => { const p = previousFrame(current, true); if (p) { pushUndo(); frames[current] = frames[p].slice(); refresh(); save(); } };
 $("flipH").onclick = () => transform((x, y) => [W - 1 - x, y]);
 $("shiftL").onclick = () => transform((x, y) => [x + 1, y]);
 $("shiftR").onclick = () => transform((x, y) => [x - 1, y]);
@@ -570,6 +580,9 @@ $("delRoll").onclick = () => {
   const name = rolls[rolls.length - 1];
   if (!confirm(`${name}.txt を消しますか？ リポジトリでも同じファイルを消してください。`)) return;
   delete frames[name]; delete original[name];
+  hiddenFrames.delete(name);
+  if (!shownRolls().length) hiddenFrames.clear();
+  saveHidden();
   for (const stack of [undoStack, redoStack]) {
     for (let i = stack.length - 1; i >= 0; i--) if (stack[i][0] === name) stack.splice(i, 1);
   }
