@@ -7,7 +7,7 @@
  * While keys are pressed it curls up into a ball and rolls forward, face first: each key press shows the next frame.
  * It turns around at either edge, sits upright when typing stops,
  * and closes its eye when the keyboard is idle. It jumps when two keys are pressed together or a combo fires.
- * The blue body is drawn with sparse dots and the cream belly is left blank.
+ * Only the outlines are drawn: the blue body and the cream belly are both left blank.
  * Every picture sits in a 39x39 box, touching its bottom edge, so that the rolling frames share one ground line.
  * The pictures are drawn as text in assets/seal/ and turned into seal_images.h by scripts/seal_images.py.
  */
