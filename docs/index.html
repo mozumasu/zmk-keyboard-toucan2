@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toucan seal editor</title>
+<style>
+  :root {
+    --bg: #f4f3ef;
+    --panel: #ffffff;
+    --ink: #1d1d1b;
+    --muted: #6b6a66;
+    --line: #d9d7d0;
+    --accent: #2f5fd0;
+    --lcd: #c9cdbf;
+    --lcd-ink: #22261d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  main {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr) 340px;
+    gap: 16px;
+    padding: 16px 20px;
+    align-items: start;
+  }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  button, select, input[type="text"] {
+    font: inherit;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--ink);
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .frames { display: flex; flex-direction: column; gap: 6px; }
+  .frame {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 4px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .frame:hover { border-color: var(--line); }
+  .frame.sel { border-color: var(--accent); background: #eef2fc; }
+  .frame canvas { background: var(--lcd); image-rendering: pixelated; border-radius: 3px; }
+  .frame .name { font-family: ui-monospace, monospace; }
+  .frame .dirty { color: var(--accent); font-size: 12px; }
+  #grid { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; max-width: 100%; }
+  #screen { display: block; image-rendering: pixelated; background: var(--lcd); margin: 0 auto; cursor: pointer; }
+  .player { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+  .player input[type="range"] { flex: 1; }
+  .player .pos { font: 12px ui-monospace, monospace; color: var(--muted); min-width: 92px; text-align: right; }
+  .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .status { color: var(--muted); font-size: 12px; }
+  label { display: inline-flex; gap: 4px; align-items: center; }
+  textarea {
+    width: 100%;
+    height: 120px;
+    font: 11px/1.1 ui-monospace, monospace;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Toucan seal editor</h1>
+  <label>ブランチ <input type="text" id="branch" value="main" size="18"></label>
+  <button id="load">GitHub から読み込む</button>
+  <label><input type="file" id="files" accept=".txt" multiple hidden><button id="pick">ファイルを開く</button></label>
+  <span class="status" id="status"></span>
+</header>
+
+<main>
+  <section>
+    <h2>コマ</h2>
+    <div class="frames" id="frameList"></div>
+    <div class="row" style="margin-top:10px">
+      <button id="addRoll">転がるコマを足す</button>
+      <button id="delRoll">最後のコマを消す</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="row">
+      <button id="toolPen" class="on">ペン (P)</button>
+      <button id="toolEraser">消しゴム (E)</button>
+      <button id="undo">元に戻す (⌘Z)</button>
+      <button id="redo">やり直す (⇧⌘Z)</button>
+      <label><input type="checkbox" id="onion" checked> 前のコマを薄い青で出す</label>
+      <label><input type="checkbox" id="onionNext"> 次のコマを薄い赤で出す</label>
+    </div>
+    <canvas id="grid"></canvas>
+    <p class="hint">左クリックで塗り、右クリックか消しゴムで消します。左向きの絵だけを描きます。右向きは左右を反転して作ります。</p>
+    <div class="row" style="margin-top:8px">
+      <button id="copyFrame" title="このコマをコピー (⌘C)">コピー</button>
+      <button id="pasteFrame" title="コピーしたコマを、このコマに貼り付け (⌘V)" disabled>貼り付け</button>
+      <button id="copyPrev">前のコマを写す</button>
+      <button id="flipH">左右反転</button>
+      <button id="shiftL">←</button><button id="shiftR">→</button>
+      <button id="shiftU">↑</button><button id="shiftD">↓</button>
+      <button id="clear">全部消す</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>液晶のプレビュー</h2>
+    <canvas id="screen" title="クリックで一時停止・再生"></canvas>
+    <div class="player">
+      <button id="toggle" title="一時停止・再生 (スペース)">⏸</button>
+      <button id="stepBack" title="1 コマ戻る (←)">◀</button>
+      <button id="stepFwd" title="1 コマ進む (→)">▶</button>
+      <input type="range" id="seek" min="0" value="0" aria-label="再生位置">
+      <span class="pos" id="pos"></span>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="play" class="on">転がる</button>
+      <button id="sit">座る</button>
+      <button id="sleep">寝る</button>
+      <label>速さ <input type="range" id="speed" min="1" max="10" value="5"></label>
+    </div>
+    <h2 style="margin-top:12px">保存</h2>
+    <div class="row">
+      <button id="dlOne">このコマをダウンロード</button>
+      <button id="dlAll">直したコマをダウンロード</button>
+    </div>
+    <textarea id="text" spellcheck="false" readonly></textarea>
+    <p class="hint">ダウンロードしたファイルで <code>boards/shields/nice_view_gem/assets/seal/</code> の同じ名前のファイルを置き換えて push すると、GitHub Actions が <code>seal_images.h</code> を作り直します。</p>
+  </section>
+</main>
+
+<script>
+"use strict";
+const REPO = "mozumasu/zmk-keyboard-toucan2";
+const DIR = "boards/shields/nice_view_gem/assets/seal";
+// Values from widgets/util.h, cat.c and cat.h, so that the preview moves like the screen.
+const SCREEN_W = 144, SCREEN_H = 168, CAT_LEFT = 12, CAT_Y = 71, STEP_PX = 3, X_SPAN = 120;
+const STORE = "toucan-seal-editor";
+
+let W = 39, H = 39;
+let frames = {};       // name -> Uint8Array(W*H), 1 is a lit pixel
+let original = {};     // name -> text as loaded, to show which frames changed
+let current = "sit";
+let tool = "pen";
+const undoStack = [], redoStack = [];
+
+const $ = (id) => document.getElementById(id);
+const status = (msg) => { $("status").textContent = msg; };
+
+function rollNames() {
+  return Object.keys(frames).filter((n) => /^roll\d+$/.test(n)).sort((a, b) => a.slice(4) - b.slice(4));
+}
+function orderedNames() {
+  return [...(frames.sit ? ["sit"] : []), ...rollNames(), ...(frames.sleep ? ["sleep"] : [])];
+}
+
+function parse(text) {
+  const rows = text.replace(/\r/g, "").split("\n").filter((r) => r.length);
+  const h = rows.length, w = rows[0] ? rows[0].length : 0;
+  for (const [i, r] of rows.entries()) {
+    if (r.length !== w || /[^#.]/.test(r)) throw new Error(`${i + 1} 行目: 幅がそろっていないか、# と . 以外の文字があります`);
+  }
+  const px = new Uint8Array(w * h);
+  rows.forEach((r, y) => { for (let x = 0; x < w; x++) px[y * w + x] = r[x] === "#" ? 1 : 0; });
+  return { w, h, px };
+}
+function toText(px) {
+  let s = "";
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) s += px[y * W + x] ? "#" : ".";
+    s += "\n";
+  }
+  return s;
+}
+
+function changedNames() {
+  return orderedNames().filter((n) => original[n] !== toText(frames[n]));
+}
+// Asks before throwing away edits that have not been downloaded. Returns false to keep them.
+function confirmDiscard(names) {
+  const lost = changedNames().filter((n) => names === undefined || names.includes(n));
+  return !lost.length || confirm(`直したコマ（${lost.map((n) => n + ".txt").join("、")}）は消えます。読み込みますか？`);
+}
+
+// merge: put the given frames over the current ones and keep the rest, when the sizes match.
+function setFrames(entries, merge = false) {
+  const parsed = entries.map(([name, text]) => [name, text, parse(text)]);
+  const { w, h } = parsed[0][2];
+  for (const [name, , p] of parsed) {
+    if (p.w !== w || p.h !== h) throw new Error(`${name}.txt の大きさが ${w}×${h} ではありません`);
+  }
+  const keep = merge && Object.keys(frames).length && w === W && h === H;
+  if (!keep) { frames = {}; original = {}; }
+  W = w; H = h;
+  for (const [name, , p] of parsed) { frames[name] = p.px; original[name] = toText(p.px); }
+  if (!keep || !frames[current]) current = frames.sit ? "sit" : orderedNames()[0];
+  const names = new Set(parsed.map(([name]) => name));
+  const stale = ([name]) => !keep || names.has(name);
+  for (const stack of [undoStack, redoStack]) {
+    for (let i = stack.length - 1; i >= 0; i--) if (stale(stack[i])) stack.splice(i, 1);
+  }
+  resizeGrid();
+  refresh();
+  save();
+  updatePasteButton();
+}
+
+async function loadFromGitHub() {
+  const branch = $("branch").value.trim() || "main";
+  if (!confirmDiscard()) return;
+  status("読み込み中…");
+  try {
+    let names;
+    const api = await fetch(`https://api.github.com/repos/${REPO}/contents/${DIR}?ref=${encodeURIComponent(branch)}`);
+    if (api.ok) {
+      names = (await api.json()).map((f) => f.name).filter((n) => /^(sit|sleep|roll\d+)\.txt$/.test(n));
+    } else if (api.status === 404) {
+      throw new Error(`${branch} に ${DIR} がありません`);
+    } else {
+      // The API allows only a few requests an hour without a token: guess the names instead.
+      names = ["sit.txt", "sleep.txt"];
+      for (let i = 0; i < 64; i++) names.push(`roll${i}.txt`);
+    }
+    // Keep the slashes of a branch such as feat/foo: raw.githubusercontent.com does not decode %2F.
+    const ref = branch.split("/").map(encodeURIComponent).join("/");
+    const raw = `https://raw.githubusercontent.com/${REPO}/${ref}/${DIR}/`;
+    const got = await Promise.all(names.map(async (n) => {
+      const r = await fetch(raw + n);
+      return r.ok ? [n.replace(/\.txt$/, ""), await r.text()] : null;
+    }));
+    const entries = got.filter(Boolean);
+    if (!entries.length) throw new Error(`${branch} に絵が見つかりません`);
+    setFrames(entries);
+    status(`${branch} から ${entries.length} コマを読み込みました`);
+  } catch (e) {
+    status(`読み込めませんでした: ${e.message}`);
+  }
+}
+
+async function loadFromFiles(fileList) {
+  try {
+    const entries = await Promise.all([...fileList].map(async (f) => [f.name.replace(/\.txt$/, ""), await f.text()]));
+    const bad = entries.filter(([n]) => !/^(sit|sleep|roll\d+)$/.test(n));
+    if (bad.length) throw new Error(`名前は sit.txt、sleep.txt、roll0.txt… にしてください: ${bad.map(([n]) => n).join(", ")}`);
+    const sameSize = Object.keys(frames).length && entries.every(([, t]) => { const p = parse(t); return p.w === W && p.h === H; });
+    if (!confirmDiscard(sameSize ? entries.map(([n]) => n) : undefined)) return;
+    setFrames(entries, true);
+    status(`${entries.length} コマを開きました。開かなかったコマはそのまま残しています`);
+  } catch (e) {
+    status(`開けませんでした: ${e.message}`);
+  }
+}
+
+function save() {
+  const data = { W, H, current, frames: {}, original };
+  for (const [n, px] of Object.entries(frames)) data.frames[n] = toText(px);
+  localStorage.setItem(STORE, JSON.stringify(data));
+}
+function restore() {
+  try {
+    const data = JSON.parse(localStorage.getItem(STORE));
+    if (!data || !Object.keys(data.frames).length) return false;
+    W = data.W; H = data.H; original = data.original || {};
+    frames = {};
+    for (const [n, t] of Object.entries(data.frames)) frames[n] = parse(t).px;
+    current = frames[data.current] ? data.current : orderedNames()[0];
+    resizeGrid();
+    refresh();
+    status("前回の続きを読み込みました");
+    return true;
+  } catch { return false; }
+}
+
+/* ---------- editing ---------- */
+const grid = $("grid"), gctx = grid.getContext("2d");
+let CELL = 14;
+function resizeGrid() {
+  CELL = Math.max(8, Math.min(16, Math.floor(620 / Math.max(W, H))));
+  grid.width = W * CELL + 1; grid.height = H * CELL + 1;
+}
+function drawGrid() {
+  const px = frames[current];
+  gctx.fillStyle = "#fff"; gctx.fillRect(0, 0, grid.width, grid.height);
+  const ghost = (name, color) => {
+    if (!name) return;
+    gctx.fillStyle = color;
+    for (let i = 0; i < W * H; i++) if (frames[name][i]) gctx.fillRect((i % W) * CELL, Math.floor(i / W) * CELL, CELL, CELL);
+  };
+  if ($("onionNext").checked) ghost(nextFrame(current), "rgba(208,47,47,0.18)");
+  if ($("onion").checked) ghost(previousFrame(current), "rgba(47,95,208,0.18)");
+  gctx.fillStyle = "#1d1d1b";
+  for (let i = 0; i < W * H; i++) if (px[i]) gctx.fillRect((i % W) * CELL, Math.floor(i / W) * CELL, CELL, CELL);
+  gctx.strokeStyle = "#e4e2dc"; gctx.lineWidth = 1; gctx.beginPath();
+  for (let x = 0; x <= W; x++) { gctx.moveTo(x * CELL + 0.5, 0); gctx.lineTo(x * CELL + 0.5, H * CELL); }
+  for (let y = 0; y <= H; y++) { gctx.moveTo(0, y * CELL + 0.5); gctx.lineTo(W * CELL, y * CELL + 0.5); }
+  gctx.stroke();
+  // ground line: every picture should touch the bottom edge
+  gctx.strokeStyle = "#c0392b"; gctx.beginPath(); gctx.moveTo(0, H * CELL + 0.5); gctx.lineTo(W * CELL, H * CELL + 0.5); gctx.stroke();
+}
+function nextFrame(name) {
+  const rolls = rollNames();
+  const i = rolls.indexOf(name);
+  if (i >= 0) return rolls.length > 1 ? rolls[(i + 1) % rolls.length] : null;
+  return name === "sit" ? "sleep" : null;
+}
+function previousFrame(name) {
+  const rolls = rollNames();
+  const i = rolls.indexOf(name);
+  if (i > 0) return rolls[i - 1];
+  if (i === 0) return rolls[rolls.length - 1] !== name ? rolls[rolls.length - 1] : null;
+  return name === "sleep" ? "sit" : null;
+}
+
+function pushUndo() {
+  undoStack.push([current, frames[current].slice()]);
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack.length = 0;
+}
+function undo() {
+  const u = undoStack.pop(); if (!u) return;
+  redoStack.push([u[0], frames[u[0]].slice()]);
+  frames[u[0]] = u[1]; current = u[0]; refresh(); save();
+}
+function redo() {
+  const r = redoStack.pop(); if (!r) return;
+  undoStack.push([r[0], frames[r[0]].slice()]);
+  frames[r[0]] = r[1]; current = r[0]; refresh(); save();
+}
+
+let painting = null;
+function cellAt(ev) {
+  const rect = grid.getBoundingClientRect();
+  const sx = grid.width / rect.width, sy = grid.height / rect.height;
+  const x = Math.floor((ev.clientX - rect.left) * sx / CELL), y = Math.floor((ev.clientY - rect.top) * sy / CELL);
+  return x >= 0 && x < W && y >= 0 && y < H ? y * W + x : -1;
+}
+grid.addEventListener("contextmenu", (e) => e.preventDefault());
+grid.addEventListener("pointerdown", (e) => {
+  const i = cellAt(e); if (i < 0) return;
+  pushUndo();
+  painting = e.button === 2 || tool === "eraser" ? 0 : 1;
+  grid.setPointerCapture(e.pointerId);
+  frames[current][i] = painting; drawGrid();
+});
+grid.addEventListener("pointermove", (e) => {
+  if (painting === null) return;
+  const i = cellAt(e); if (i < 0 || frames[current][i] === painting) return;
+  frames[current][i] = painting; drawGrid();
+});
+grid.addEventListener("pointerup", () => { if (painting !== null) { painting = null; refresh(); save(); } });
+
+function setTool(t) {
+  tool = t;
+  $("toolPen").classList.toggle("on", t === "pen");
+  $("toolEraser").classList.toggle("on", t === "eraser");
+}
+function transform(fn) {
+  pushUndo();
+  const src = frames[current], dst = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const [sx, sy] = fn(x, y);
+    if (sx >= 0 && sx < W && sy >= 0 && sy < H) dst[y * W + x] = src[sy * W + sx];
+  }
+  frames[current] = dst; refresh(); save();
+}
+
+/* ---------- frame list ---------- */
+function thumb(px, scale) {
+  const c = document.createElement("canvas");
+  c.width = W * scale; c.height = H * scale;
+  const x = c.getContext("2d");
+  x.fillStyle = getComputedStyle(document.body).getPropertyValue("--lcd-ink");
+  for (let i = 0; i < W * H; i++) if (px[i]) x.fillRect((i % W) * scale, Math.floor(i / W) * scale, scale, scale);
+  return c;
+}
+function refresh() {
+  const list = $("frameList"); list.innerHTML = "";
+  for (const name of orderedNames()) {
+    const el = document.createElement("div");
+    el.className = "frame" + (name === current ? " sel" : "");
+    el.appendChild(thumb(frames[name], 1.5));
+    const label = document.createElement("div");
+    const changed = original[name] !== toText(frames[name]);
+    label.innerHTML = `<div class="name">${name}.txt</div>` +
+      `<div class="status">${name === "sit" ? "座る・ジャンプ" : name === "sleep" ? "寝る" : "転がる"}</div>` +
+      (changed ? `<div class="dirty">直したコマ</div>` : "");
+    el.appendChild(label);
+    el.onclick = () => { current = name; refresh(); save(); };
+    list.appendChild(el);
+  }
+  drawGrid();
+  $("text").value = toText(frames[current]);
+}
+
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- screen preview ---------- */
+const screen = $("screen"), sctx = screen.getContext("2d");
+const SCALE = 2;
+screen.width = SCREEN_W * SCALE; screen.height = SCREEN_H * SCALE;
+// The preview replays one trip to the right edge and back, one step per key press.
+// sim.t is the step in that trip; the seek bar moves it.
+const sim = { mode: "roll", t: 0, playing: true };
+function tripLength() {
+  const max = X_SPAN - W;
+  let x = 0, dir = 1, n = 0;
+  do { [x, dir] = step(x, dir, max); n++; } while (!(x === 0 && dir === 1) && n < 10000);
+  return n;
+}
+function step(x, dir, max) {
+  if (dir > 0) return x + STEP_PX >= max ? [max, -1] : [x + STEP_PX, 1];
+  return x <= STEP_PX ? [0, 1] : [x - STEP_PX, -1];
+}
+function stateAt(t) {
+  const max = X_SPAN - W;
+  let x = 0, dir = 1;
+  for (let i = 0; i < t; i++) [x, dir] = step(x, dir, max);
+  return { x, dir };
+}
+function drawScreen() {
+  sctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--lcd");
+  sctx.fillRect(0, 0, screen.width, screen.height);
+  const rolls = rollNames();
+  const rolling = sim.mode === "roll" && rolls.length;
+  const name = rolling ? rolls[sim.t % rolls.length] : sim.mode;
+  const { x: cx, dir } = rolling ? stateAt(sim.t) : { x: 0, dir: -1 };
+  const px = frames[name];
+  if (px) {
+    const right = dir > 0, ox = CAT_LEFT + cx;
+    sctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--lcd-ink");
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!px[y * W + (right ? W - 1 - x : x)]) continue;
+      sctx.fillRect((ox + x) * SCALE, (CAT_Y + y) * SCALE, SCALE, SCALE);
+    }
+    sctx.fillStyle = "rgba(34,38,29,0.25)";
+    sctx.fillRect(0, (CAT_Y + H) * SCALE, screen.width, 1);
+  }
+  $("seek").max = tripLength() - 1;
+  $("seek").value = sim.t;
+  $("seek").disabled = !rolling;
+  $("pos").textContent = name ? `${name} ${rolling ? (dir > 0 ? "→" : "←") : ""}` : "";
+  $("toggle").textContent = sim.playing ? "⏸" : "▶";
+  $("toggle").title = sim.playing ? "一時停止 (スペース)" : "再生 (スペース)";
+}
+function advance(d) {
+  const n = tripLength();
+  sim.t = ((sim.t + d) % n + n) % n;
+}
+let timer = null;
+function tick() {
+  if (sim.playing && sim.mode === "roll") advance(1);
+  drawScreen();
+  timer = setTimeout(tick, 440 - 40 * +$("speed").value);
+}
+function setPlaying(on) { sim.playing = on; drawScreen(); }
+function setMode(m) {
+  sim.mode = m;
+  for (const [id, mode] of [["play", "roll"], ["sit", "sit"], ["sleep", "sleep"]]) $(id).classList.toggle("on", m === mode);
+  drawScreen();
+}
+
+/* ---------- wiring ---------- */
+$("load").onclick = loadFromGitHub;
+$("pick").onclick = () => $("files").click();
+$("files").onchange = (e) => loadFromFiles(e.target.files);
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files.length) loadFromFiles(e.dataTransfer.files); });
+$("toolPen").onclick = () => setTool("pen");
+$("toolEraser").onclick = () => setTool("eraser");
+$("undo").onclick = undo;
+$("redo").onclick = redo;
+$("onion").onchange = drawGrid;
+$("onionNext").onchange = drawGrid;
+// The copied frame is kept as text, so that it survives switching frames and reloading the page.
+let copied = JSON.parse(localStorage.getItem(STORE + "-copied") || "null");
+function updatePasteButton() {
+  const ok = copied && copied.w === W && copied.h === H;
+  $("pasteFrame").disabled = !ok;
+  $("pasteFrame").textContent = ok ? `貼り付け (${copied.name})` : "貼り付け";
+}
+function copyFrame() {
+  copied = { name: current, w: W, h: H, text: toText(frames[current]) };
+  localStorage.setItem(STORE + "-copied", JSON.stringify(copied));
+  updatePasteButton();
+  status(`${current}.txt をコピーしました`);
+}
+function pasteFrame() {
+  if (!copied || copied.w !== W || copied.h !== H) return;
+  pushUndo();
+  frames[current] = parse(copied.text).px;
+  refresh(); save();
+  status(`${copied.name}.txt を ${current}.txt に貼り付けました`);
+}
+$("copyFrame").onclick = copyFrame;
+$("pasteFrame").onclick = pasteFrame;
+$("copyPrev").onclick = () => { const p = previousFrame(current); if (p) { pushUndo(); frames[current] = frames[p].slice(); refresh(); save(); } };
+$("flipH").onclick = () => transform((x, y) => [W - 1 - x, y]);
+$("shiftL").onclick = () => transform((x, y) => [x + 1, y]);
+$("shiftR").onclick = () => transform((x, y) => [x - 1, y]);
+$("shiftU").onclick = () => transform((x, y) => [x, y + 1]);
+$("shiftD").onclick = () => transform((x, y) => [x, y - 1]);
+$("clear").onclick = () => { pushUndo(); frames[current] = new Uint8Array(W * H); refresh(); save(); };
+$("addRoll").onclick = () => {
+  const rolls = rollNames(), name = `roll${rolls.length}`;
+  frames[name] = rolls.length ? frames[rolls[rolls.length - 1]].slice() : new Uint8Array(W * H);
+  original[name] = "";
+  current = name; refresh(); save();
+};
+$("delRoll").onclick = () => {
+  const rolls = rollNames(); if (rolls.length <= 1) return;
+  const name = rolls[rolls.length - 1];
+  if (!confirm(`${name}.txt を消しますか？ リポジトリでも同じファイルを消してください。`)) return;
+  delete frames[name]; delete original[name];
+  for (const stack of [undoStack, redoStack]) {
+    for (let i = stack.length - 1; i >= 0; i--) if (stack[i][0] === name) stack.splice(i, 1);
+  }
+  if (current === name) current = rolls[rolls.length - 2];
+  refresh(); save();
+};
+$("dlOne").onclick = () => download(`${current}.txt`, toText(frames[current]));
+$("dlAll").onclick = () => {
+  const changed = changedNames();
+  if (!changed.length) { status("直したコマはありません"); return; }
+  changed.forEach((n, i) => setTimeout(() => download(`${n}.txt`, toText(frames[n])), i * 300));
+  status(`${changed.length} コマをダウンロードしました`);
+};
+$("play").onclick = () => setMode("roll");
+screen.onclick = () => setPlaying(!sim.playing);
+$("toggle").onclick = () => setPlaying(!sim.playing);
+$("stepBack").onclick = () => { setPlaying(false); advance(-1); drawScreen(); };
+$("stepFwd").onclick = () => { setPlaying(false); advance(1); drawScreen(); };
+$("seek").oninput = (e) => { sim.playing = false; sim.t = +e.target.value; drawScreen(); };
+$("sit").onclick = () => setMode("sit");
+$("sleep").onclick = () => setMode("sleep");
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
+  if (mod && key === "c" && !String(window.getSelection())) { e.preventDefault(); copyFrame(); }
+  else if (mod && key === "v") { e.preventDefault(); pasteFrame(); }
+  else if (mod && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if (e.key === " ") { e.preventDefault(); setPlaying(!sim.playing); }
+  else if (e.key === "ArrowLeft") { setPlaying(false); advance(-1); drawScreen(); }
+  else if (e.key === "ArrowRight") { setPlaying(false); advance(1); drawScreen(); }
+  else if (e.key === "p") setTool("pen");
+  else if (e.key === "e") setTool("eraser");
+});
+
+if (!restore()) loadFromGitHub();
+updatePasteButton();
+tick();
+</script>
+</body>
+</html>
