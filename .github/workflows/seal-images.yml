@@ -1,0 +1,46 @@
+name: Build seal images
+
+# Rebuild widgets/seal_images.h whenever the seal pictures change, and commit it to the same branch.
+# A commit pushed with GITHUB_TOKEN does not start other workflows,
+# so the firmware build is started again by hand for the new commit.
+on:
+  push:
+    paths:
+      - "boards/shields/nice_view_gem/assets/seal/**"
+      - "scripts/seal_images.py"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: seal-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Build seal_images.h
+        run: python3 scripts/seal_images.py
+
+      - name: Commit seal_images.h and rebuild the firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- boards/shields/nice_view_gem/widgets/seal_images.h; then
+            echo "seal_images.h is up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add boards/shields/nice_view_gem/widgets/seal_images.h
+          git commit -m "chore: 🤖 液晶のアザラシの絵から seal_images.h を作り直す"
+          git push
+          gh workflow run build.yml --ref "${GITHUB_REF_NAME}"
