@@ -124,6 +124,12 @@
       <label><input type="checkbox" id="onion" checked> 前のコマを薄い青で出す</label>
       <label><input type="checkbox" id="onionNext"> 次のコマを薄い赤で出す</label>
     </div>
+    <div class="row">
+      <label><input type="checkbox" id="compare"> 同じ名前の</label>
+      <select id="compareLevel" aria-label="比べる太り具合"></select>
+      <label>の絵を薄い緑で出す</label>
+      <label><input type="checkbox" id="compareFit" checked> 大きさを合わせる</label>
+    </div>
     <canvas id="grid"></canvas>
     <p class="hint">左クリックで塗り、右クリックか消しゴムで消します。左向きの絵だけを描きます。右向きは左右を反転して作ります。</p>
     <div class="row" style="margin-top:8px">
@@ -348,6 +354,7 @@ function drawGrid() {
     gctx.fillStyle = color;
     for (let i = 0; i < W * H; i++) if (frames[name][i]) gctx.fillRect((i % W) * CELL, Math.floor(i / W) * CELL, CELL, CELL);
   };
+  drawCompare();
   if ($("onionNext").checked) ghost(nextFrame(current), "rgba(208,47,47,0.18)");
   if ($("onion").checked) ghost(previousFrame(current), "rgba(47,95,208,0.18)");
   gctx.fillStyle = "#1d1d1b";
@@ -359,6 +366,49 @@ function drawGrid() {
   // ground line: every picture should touch the bottom edge
   gctx.strokeStyle = "#c0392b"; gctx.beginPath(); gctx.moveTo(0, H * CELL + 0.5); gctx.lineTo(W * CELL, H * CELL + 0.5); gctx.stroke();
 }
+/* ---------- comparing with another fatness level ---------- */
+// The pictures of the chosen level, read from GitHub: name -> { w, h, px }
+let compareFrames = {};
+let compareKey = "";
+async function loadCompare() {
+  const branch = $("branch").value.trim() || "main";
+  const level = $("compareLevel").value;
+  const key = `${branch}:${level}`;
+  if (key === compareKey) return;
+  compareKey = key;
+  compareFrames = {};
+  const dir = level ? `${DIR}/${level}` : DIR;
+  const ref = branch.split("/").map(encodeURIComponent).join("/");
+  const names = orderedNames();
+  const got = await Promise.all(names.map(async (n) => {
+    try {
+      const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${ref}/${dir}/${n}.txt`);
+      return r.ok ? [n, parse(await r.text())] : null;
+    } catch { return null; }
+  }));
+  if (key !== compareKey) return;
+  for (const e of got) if (e) compareFrames[e[0]] = e[1];
+  status(Object.keys(compareFrames).length
+    ? `比べる絵を ${branch} の ${level || "ふつう"} から読み込みました`
+    : `比べる絵が ${branch} の ${level || "ふつう"} に見つかりません`);
+  drawGrid();
+}
+// The pictures stand on the same ground line and start at the same left edge, as on the screen.
+// With "fit", the other picture is stretched to this one's size so that its lines can be traced.
+function drawCompare() {
+  const c = $("compare").checked && compareFrames[current];
+  if (!c) return;
+  const fit = $("compareFit").checked;
+  const sw = fit ? c.w / W : 1, sh = fit ? c.h / H : 1;
+  const top = fit ? 0 : H - c.h;
+  gctx.fillStyle = "rgba(40,150,80,0.28)";
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const cx = Math.floor(x * sw), cy = Math.floor((y - top) * sh);
+    if (cx < 0 || cy < 0 || cx >= c.w || cy >= c.h || !c.px[cy * c.w + cx]) continue;
+    gctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+  }
+}
+
 function nextFrame(name) {
   const rolls = shownRolls(name);
   const i = rolls.indexOf(name);
@@ -538,7 +588,11 @@ function setMode(m) {
 /* ---------- wiring ---------- */
 $("level").innerHTML = `<option value="">ふつう</option>` +
   Array.from({ length: FAT_LEVELS }, (_, i) => `<option>fat${i + 1}</option>`).join("");
-$("load").onclick = loadFromGitHub;
+$("compareLevel").innerHTML = $("level").innerHTML;
+$("compare").onchange = () => { if ($("compare").checked) loadCompare(); drawGrid(); };
+$("compareLevel").onchange = () => { $("compare").checked = true; loadCompare(); };
+$("compareFit").onchange = drawGrid;
+$("load").onclick = async () => { await loadFromGitHub(); if ($("compare").checked) loadCompare(); };
 $("pick").onclick = () => $("files").click();
 $("files").onchange = (e) => loadFromFiles(e.target.files);
 document.addEventListener("dragover", (e) => e.preventDefault());
