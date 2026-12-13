@@ -1,4 +1,8 @@
+#include <stdlib.h>
+
 #include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
+#include <zephyr/input/input.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -218,6 +222,50 @@ ZMK_SUBSCRIPTION(widget_output_status, zmk_ble_active_profile_changed);
 #endif
 
 #if defined(CONFIG_TOUCAN_STATUS_SCREEN) && CONFIG_TOUCAN_STATUS_SCREEN == 2
+/*
+ * The seal's treats. The trackpad's movement reaches this half through trackpad_split, before the input
+ * listener scales it, so the treats follow how far the finger moves whatever layer is active.
+ */
+#if !IS_ENABLED(CONFIG_TOUCAN_MASCOT_CAT)
+// Digests what the seal has eaten up to now, gives it treats, and redraws it if its size changed
+static void seal_feed_all(uint32_t treats) {
+    uint8_t level = seal_eat(treats, k_uptime_get());
+    struct zmk_widget_screen *widget;
+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+        if (seal_set_level(&widget->state, level)) {
+            draw_top(widget->obj, widget->cbuf, &widget->state);
+        }
+    }
+}
+#else
+static void seal_feed_all(uint32_t treats) {}
+#endif
+
+#if !IS_ENABLED(CONFIG_TOUCAN_MASCOT_CAT) && IS_ENABLED(CONFIG_ZMK_INPUT_SPLIT) &&                   \
+    DT_NODE_HAS_STATUS(DT_NODELABEL(trackpad_split), okay)
+// Trackpad counts moved and not yet turned into treats
+static atomic_t seal_moved;
+
+static void seal_treat_work_cb(struct k_work *work) {
+    atomic_val_t treats = atomic_get(&seal_moved) / SEAL_TREAT_MOVE;
+    atomic_sub(&seal_moved, treats * SEAL_TREAT_MOVE);
+    seal_feed_all(treats);
+}
+static K_WORK_DEFINE(seal_treat_work, seal_treat_work_cb);
+
+// Runs on the input thread for every trackpad event, so it only adds up the movement
+static void seal_trackpad_cb(struct input_event *evt) {
+    if (evt->type != INPUT_EV_REL || (evt->code != INPUT_REL_X && evt->code != INPUT_REL_Y)) {
+        return;
+    }
+    atomic_val_t moved = abs(evt->value);
+    if (atomic_add(&seal_moved, moved) + moved >= SEAL_TREAT_MOVE) {
+        k_work_submit_to_queue(zmk_display_work_q(), &seal_treat_work);
+    }
+}
+INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(DT_NODELABEL(trackpad_split)), seal_trackpad_cb);
+#endif
+
 /**
  * Cat mode changes that do not come from a key press. They run on the display work queue.
  **/
@@ -237,11 +285,17 @@ static void cat_stop_work_cb(struct k_work *work) { set_cat_mode_all(CAT_WALK, C
 static K_WORK_DELAYABLE_DEFINE(cat_stop_work, cat_stop_work_cb);
 
 // The keyboard went idle (CONFIG_ZMK_IDLE_TIMEOUT): the sitting cat falls asleep
-static void cat_sleep_work_cb(struct k_work *work) { set_cat_mode_all(CAT_SIT, CAT_SLEEP); }
+static void cat_sleep_work_cb(struct k_work *work) {
+    seal_feed_all(0);
+    set_cat_mode_all(CAT_SIT, CAT_SLEEP);
+}
 static K_WORK_DEFINE(cat_sleep_work, cat_sleep_work_cb);
 
 // Active again without a key press (e.g. the trackpad): the cat wakes up and sits
-static void cat_wake_work_cb(struct k_work *work) { set_cat_mode_all(CAT_SLEEP, CAT_SIT); }
+static void cat_wake_work_cb(struct k_work *work) {
+    seal_feed_all(0);
+    set_cat_mode_all(CAT_SLEEP, CAT_SIT);
+}
 static K_WORK_DEFINE(cat_wake_work, cat_wake_work_cb);
 
 // Moves the jumping cat to the next frame until it lands
@@ -334,6 +388,9 @@ static void set_cat_status(struct zmk_widget_screen *widget, struct cat_status_s
 }
 
 static void cat_status_update_cb(struct cat_status_state state) {
+    if (state.pressed) {
+        seal_feed_all(0);
+    }
     struct zmk_widget_screen *widget;
     SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
         set_cat_status(widget, state);

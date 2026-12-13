@@ -98,6 +98,7 @@
 <header>
   <h1>Toucan seal editor</h1>
   <label>ブランチ <input type="text" id="branch" value="main" size="18"></label>
+  <label>太り具合 <select id="level"></select></label>
   <button id="load">GitHub から読み込む</button>
   <label><input type="file" id="files" accept=".txt" multiple hidden><button id="pick">ファイルを開く</button></label>
   <span class="status" id="status"></span>
@@ -158,7 +159,7 @@
       <button id="dlAll">直したコマをダウンロード</button>
     </div>
     <textarea id="text" spellcheck="false" readonly></textarea>
-    <p class="hint">ダウンロードしたファイルで <code>boards/shields/nice_view_gem/assets/seal/</code> の同じ名前のファイルを置き換えて push すると、GitHub Actions が <code>seal_images.h</code> を作り直します。</p>
+    <p class="hint">ダウンロードしたファイルで <code>boards/shields/nice_view_gem/assets/seal/</code>（太った絵は <code>fat1/</code> などのフォルダ）の同じ名前のファイルを置き換えて push すると、GitHub Actions が <code>seal_images.h</code> を作り直します。</p>
   </section>
 </main>
 
@@ -168,6 +169,10 @@ const REPO = "mozumasu/zmk-keyboard-toucan2";
 const DIR = "boards/shields/nice_view_gem/assets/seal";
 // Values from widgets/util.h, cat.c and cat.h, so that the preview moves like the screen.
 const SCREEN_W = 144, SCREEN_H = 168, CAT_LEFT = 12, CAT_Y = 71, STEP_PX = 3, X_SPAN = 120;
+// Every picture stands on the ground line of the 39x39 pictures in DIR, as cat.c draws them.
+const GROUND_Y = CAT_Y + 39;
+// The folders of the fatter pictures in DIR: fat1, fat2, ...
+const FAT_LEVELS = 5;
 const STORE = "toucan-seal-editor";
 
 let W = 39, H = 39;
@@ -262,15 +267,17 @@ function setFrames(entries, merge = false) {
 
 async function loadFromGitHub() {
   const branch = $("branch").value.trim() || "main";
+  const level = $("level").value;
+  const dir = level ? `${DIR}/${level}` : DIR;
   if (!confirmDiscard()) return;
   status("読み込み中…");
   try {
     let names;
-    const api = await fetch(`https://api.github.com/repos/${REPO}/contents/${DIR}?ref=${encodeURIComponent(branch)}`);
+    const api = await fetch(`https://api.github.com/repos/${REPO}/contents/${dir}?ref=${encodeURIComponent(branch)}`);
     if (api.ok) {
       names = (await api.json()).map((f) => f.name).filter((n) => /^(sit|sleep|roll\d+)\.txt$/.test(n));
     } else if (api.status === 404) {
-      throw new Error(`${branch} に ${DIR} がありません`);
+      throw new Error(`${branch} に ${dir} がありません`);
     } else {
       // The API allows only a few requests an hour without a token: guess the names instead.
       names = ["sit.txt", "sleep.txt"];
@@ -278,7 +285,7 @@ async function loadFromGitHub() {
     }
     // Keep the slashes of a branch such as feat/foo: raw.githubusercontent.com does not decode %2F.
     const ref = branch.split("/").map(encodeURIComponent).join("/");
-    const raw = `https://raw.githubusercontent.com/${REPO}/${ref}/${DIR}/`;
+    const raw = `https://raw.githubusercontent.com/${REPO}/${ref}/${dir}/`;
     const got = await Promise.all(names.map(async (n) => {
       const r = await fetch(raw + n);
       return r.ok ? [n.replace(/\.txt$/, ""), await r.text()] : null;
@@ -286,7 +293,7 @@ async function loadFromGitHub() {
     const entries = got.filter(Boolean);
     if (!entries.length) throw new Error(`${branch} に絵が見つかりません`);
     setFrames(entries);
-    status(`${branch} から ${entries.length} コマを読み込みました`);
+    status(`${branch} の ${level || "ふつう"} から ${entries.length} コマを読み込みました`);
   } catch (e) {
     status(`読み込めませんでした: ${e.message}`);
   }
@@ -499,10 +506,10 @@ function drawScreen() {
     sctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--lcd-ink");
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       if (!px[y * W + (right ? W - 1 - x : x)]) continue;
-      sctx.fillRect((ox + x) * SCALE, (CAT_Y + y) * SCALE, SCALE, SCALE);
+      sctx.fillRect((ox + x) * SCALE, (GROUND_Y - H + y) * SCALE, SCALE, SCALE);
     }
     sctx.fillStyle = "rgba(34,38,29,0.25)";
-    sctx.fillRect(0, (CAT_Y + H) * SCALE, screen.width, 1);
+    sctx.fillRect(0, GROUND_Y * SCALE, screen.width, 1);
   }
   $("seek").max = tripLength() - 1;
   $("seek").value = sim.t;
@@ -529,6 +536,8 @@ function setMode(m) {
 }
 
 /* ---------- wiring ---------- */
+$("level").innerHTML = `<option value="">ふつう</option>` +
+  Array.from({ length: FAT_LEVELS }, (_, i) => `<option>fat${i + 1}</option>`).join("");
 $("load").onclick = loadFromGitHub;
 $("pick").onclick = () => $("files").click();
 $("files").onchange = (e) => loadFromFiles(e.target.files);
