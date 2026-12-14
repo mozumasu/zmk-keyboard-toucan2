@@ -275,7 +275,11 @@ function setFrames(entries, merge = false) {
   const keep = merge && Object.keys(frames).length && w === W && h === H;
   if (!keep) { frames = {}; original = {}; removedNames.clear(); hiddenFrames.clear(); saveHidden(); }
   W = w; H = h;
-  for (const [name, , p] of parsed) { frames[name] = p.px; original[name] = toText(p.px); }
+  for (const [name, , p] of parsed) {
+    frames[name] = p.px;
+    // Files opened over frames read from GitHub are edits of them: a commit still compares GitHub with what was read
+    if (!keep || !loadedFrom || !(name in original)) original[name] = toText(p.px);
+  }
   if (!keep || !frames[current]) current = frames.sit ? "sit" : orderedNames()[0];
   const names = new Set(parsed.map(([name]) => name));
   const stale = ([name]) => !keep || names.has(name);
@@ -295,8 +299,15 @@ async function loadFromGitHub() {
   if (!confirmDiscard()) return;
   status("読み込み中…");
   try {
+    const auth = token() ? { Authorization: `Bearer ${token()}` } : {};
+    // Read the files at the branch's head commit: raw.githubusercontent.com caches a branch for a few minutes,
+    // and a commit compares GitHub with what was read. Without the API (too many requests), read the branch.
+    const head = await fetch(`https://api.github.com/repos/${REPO}/commits/${encodeURIComponent(branch)}`,
+      { headers: { Accept: "application/vnd.github.sha", ...auth } });
+    if (head.status === 404 || head.status === 422) throw new Error(`${branch} というブランチがありません`);
+    const sha = head.ok ? (await head.text()).trim() : null;
     let names;
-    const api = await fetch(`https://api.github.com/repos/${REPO}/contents/${dir}?ref=${encodeURIComponent(branch)}`);
+    const api = await fetch(`https://api.github.com/repos/${REPO}/contents/${dir}?ref=${encodeURIComponent(sha || branch)}`, { headers: auth });
     if (api.ok) {
       names = (await api.json()).map((f) => f.name).filter((n) => /^(sit|sleep|eat|roll\d+)\.txt$/.test(n));
     } else if (api.status === 404) {
@@ -307,7 +318,7 @@ async function loadFromGitHub() {
       for (let i = 0; i < 64; i++) names.push(`roll${i}.txt`);
     }
     // Keep the slashes of a branch such as feat/foo: raw.githubusercontent.com does not decode %2F.
-    const ref = branch.split("/").map(encodeURIComponent).join("/");
+    const ref = sha || branch.split("/").map(encodeURIComponent).join("/");
     const raw = `https://raw.githubusercontent.com/${REPO}/${ref}/${dir}/`;
     const got = await Promise.all(names.map(async (n) => {
       const r = await fetch(raw + n);
@@ -350,7 +361,9 @@ function restore() {
     W = data.W; H = data.H; original = data.original || {};
     removedNames = new Set(data.removed || []);
     loadedFrom = data.from || null;
-    if (loadedFrom) { $("branch").value = loadedFrom.branch; $("level").value = loadedFrom.level; }
+    if (loadedFrom) $("branch").value = loadedFrom.branch;
+    // Saved data without "from" does not tell the branch, only the level
+    $("level").value = loadedFrom ? loadedFrom.level : data.level || "";
     frames = {};
     for (const [n, t] of Object.entries(data.frames)) frames[n] = parse(t).px;
     current = frames[data.current] ? data.current : orderedNames()[0];
@@ -824,7 +837,7 @@ async function fileAt(commit, path) {
 // GitHub since then, so that someone else's pictures are not overwritten. Other files keep their changes.
 async function commitToGitHub() {
   if (!token()) { status("先に「トークンを設定」でトークンを入れてください"); return; }
-  if (!loadedFrom) { status("ファイルから開いたコマはコミットできません。GitHub から読み込んで直すか、ダウンロードしてください"); return; }
+  if (!loadedFrom) { status("どのブランチとフォルダのコマか分からないので、コミットできません。直したコマをダウンロードしてから、GitHub から読み込み直してください"); return; }
   const changed = changedNames(), removed = [...removedNames];
   if (!changed.length && !removed.length) { status("直したコマはありません"); return; }
   const { branch, level } = loadedFrom;
