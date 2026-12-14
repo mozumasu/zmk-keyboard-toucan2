@@ -793,6 +793,8 @@ function pixelPerfect(pts) {
 // The token is kept in memory only, never in localStorage: every GitHub Pages site of the same user shares
 // this page's origin and could read it there. Anyone without write access to the repository cannot commit.
 let githubToken = "";
+// An earlier version of the editor kept the token there: remove it
+localStorage.removeItem(STORE + "-token");
 const token = () => githubToken;
 async function githubApi(path, body, method = body ? "POST" : "GET") {
   const r = await fetch(`https://api.github.com/repos/${REPO}/${path}`, {
