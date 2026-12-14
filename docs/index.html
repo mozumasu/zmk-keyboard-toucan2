@@ -39,7 +39,7 @@
     padding: 16px 20px;
     align-items: start;
   }
-  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } }
   section {
     background: var(--panel);
     border: 1px solid var(--line);
@@ -76,7 +76,8 @@
   .frame .dirty { color: var(--accent); font-size: 12px; }
   .frame.hidden canvas, .frame.hidden .name { opacity: 0.35; }
   .frame .eye { margin-left: auto; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
-  #grid { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; max-width: 100%; }
+  .gridwrap { overflow: auto; max-width: 100%; }
+  #grid { display: block; cursor: crosshair; touch-action: none; }
   #screen { display: block; image-rendering: pixelated; background: var(--lcd); margin: 0 auto; cursor: pointer; }
   .player { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
   .player input[type="range"] { flex: 1; }
@@ -130,8 +131,13 @@
       <label>の絵を薄い緑で出す</label>
       <label><input type="checkbox" id="compareFit" checked> 大きさを合わせる</label>
     </div>
-    <canvas id="grid"></canvas>
-    <p class="hint">左クリックで塗り、右クリックか消しゴムで消します。左向きの絵だけを描きます。右向きは左右を反転して作ります。</p>
+    <div class="row">
+      <button id="zoomOut" title="縮小">－</button>
+      <button id="zoomIn" title="拡大">＋</button>
+      <button id="zoomFit">全体を表示</button>
+    </div>
+    <div class="gridwrap" id="gridWrap"><canvas id="grid"></canvas></div>
+    <p class="hint">左クリックか指でなぞって塗り、右クリックか消しゴムで消します。スマホでは 2 本指で拡大・縮小と移動ができます。左向きの絵だけを描きます。右向きは左右を反転して作ります。</p>
     <div class="row" style="margin-top:8px">
       <button id="copyFrame" title="このコマをコピー (⌘C)">コピー</button>
       <button id="pasteFrame" title="コピーしたコマを、このコマに貼り付け (⌘V)" disabled>貼り付け</button>
@@ -357,9 +363,21 @@ function restore() {
 /* ---------- editing ---------- */
 const grid = $("grid"), gctx = grid.getContext("2d");
 let CELL = 14;
+// The size of a cell on screen in CSS pixels, or 0 to fit the grid to the width it has.
+let zoom = 0;
+const ZOOM_MIN = 4, ZOOM_MAX = 40;
+function cellCss() { return CELL / (window.devicePixelRatio || 1); }
+// The canvas is drawn in device pixels, so that the grid lines stay 1 pixel wide and evenly spaced.
 function resizeGrid() {
-  CELL = Math.max(8, Math.min(16, Math.floor(620 / Math.max(W, H))));
+  const dpr = window.devicePixelRatio || 1;
+  const fit = Math.max(ZOOM_MIN, Math.min(16, Math.floor(Math.min($("gridWrap").clientWidth || 620, 620) / Math.max(W, H))));
+  CELL = Math.round((zoom || fit) * dpr);
   grid.width = W * CELL + 1; grid.height = H * CELL + 1;
+  grid.style.width = `${grid.width / dpr}px`; grid.style.height = `${grid.height / dpr}px`;
+}
+function setZoom(css) {
+  zoom = css && Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, css));
+  resizeGrid(); drawGrid();
 }
 function drawGrid() {
   const px = frames[current];
@@ -465,7 +483,30 @@ function cellAt(ev) {
   return x >= 0 && x < W && y >= 0 && y < H ? y * W + x : -1;
 }
 grid.addEventListener("contextmenu", (e) => e.preventDefault());
+// Fingers on the grid: one draws, two pinch to zoom and drag to scroll.
+const touches = new Map();
+let pinch = null;
+function fingers() {
+  const [a, b] = [...touches.values()];
+  return { dist: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+}
+function endTouch(e) {
+  touches.delete(e.pointerId);
+  if (touches.size < 2) pinch = null;
+}
 grid.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch") touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touches.size === 2) {
+    // The first finger has started a stroke: take it back, as the two fingers zoom instead
+    if (painting !== null) {
+      const [name, px] = undoStack.pop();
+      frames[name] = px; painting = null; drawGrid();
+    }
+    const wrap = $("gridWrap");
+    pinch = { ...fingers(), cell: cellCss(), scroll: [wrap.scrollLeft, wrap.scrollTop] };
+    return;
+  }
+  if (touches.size > 2 || pinch) return;
   const i = cellAt(e); if (i < 0) return;
   pushUndo();
   painting = e.button === 2 || tool === "eraser" ? 0 : 1;
@@ -473,11 +514,31 @@ grid.addEventListener("pointerdown", (e) => {
   frames[current][i] = painting; drawGrid();
 });
 grid.addEventListener("pointermove", (e) => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch && touches.size === 2) {
+    // Keep the point of the picture that was under the fingers under them
+    const wrap = $("gridWrap"), box = wrap.getBoundingClientRect(), { dist, mid } = fingers();
+    const cell = Math.round(pinch.cell * dist / pinch.dist);
+    if (cell !== Math.round(cellCss())) setZoom(cell);
+    const k = cellCss() / pinch.cell;
+    wrap.scrollLeft = (pinch.scroll[0] + pinch.mid[0] - box.left) * k - (mid[0] - box.left);
+    wrap.scrollTop = (pinch.scroll[1] + pinch.mid[1] - box.top) * k - (mid[1] - box.top);
+    return;
+  }
   if (painting === null) return;
   const i = cellAt(e); if (i < 0 || frames[current][i] === painting) return;
   frames[current][i] = painting; drawGrid();
 });
-grid.addEventListener("pointerup", () => { if (painting !== null) { painting = null; refresh(); save(); } });
+function endStroke(e) {
+  endTouch(e);
+  if (painting !== null) { painting = null; refresh(); save(); }
+}
+grid.addEventListener("pointerup", endStroke);
+grid.addEventListener("pointercancel", endStroke);
+$("zoomIn").onclick = () => setZoom(Math.ceil(cellCss() * 1.25));
+$("zoomOut").onclick = () => setZoom(Math.floor(cellCss() / 1.25));
+$("zoomFit").onclick = () => setZoom(0);
+window.addEventListener("resize", () => { resizeGrid(); drawGrid(); });
 
 function setTool(t) {
   tool = t;
