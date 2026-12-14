@@ -1,3 +1,8 @@
+// &msc adds speed (steps per second) x 16 ms on every tick and sends a scroll step only when the sum reaches 1.
+// At ZMK's default of 10, a tap shorter than about 100 ms sends nothing; at 30 the first step comes after about 50 ms.
+// Defined before the includes so that dt-bindings/zmk/pointing.h keeps this value.
+#define ZMK_POINTING_DEFAULT_SCRL_VAL 30
+
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/bt.h>
 #include <dt-bindings/zmk/keys.h>
