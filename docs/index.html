@@ -177,7 +177,7 @@
     </div>
     <textarea id="text" spellcheck="false" readonly></textarea>
     <p class="hint">ダウンロードしたファイルで <code>boards/shields/nice_view_gem/assets/seal/</code>（太った絵は <code>fat1/</code> などのフォルダ）の同じ名前のファイルを置き換えて push すると、GitHub Actions が <code>seal_images.h</code> を作り直します。</p>
-    <p class="hint">「GitHub にコミット」は、上のブランチの、読み込んだ太り具合のフォルダに直したコマをコミットします。このリポジトリに書き込めるトークンが要ります。fine-grained のトークンで、このリポジトリだけの Contents に Read and write を許してください。トークンはこのブラウザにだけ残ります。</p>
+    <p class="hint">「GitHub にコミット」は、GitHub から読み込んだブランチと太り具合のフォルダに、直したコマをコミットします。読み込んだあとに同じファイルを誰かが変えていたら、上書きせずに止まります。このリポジトリに書き込めるトークンが要ります。fine-grained のトークンで、このリポジトリだけの Contents に Read and write を許してください。トークンはブラウザに保存せず、ページを開き直すと消えます。</p>
   </section>
 </main>
 
@@ -202,8 +202,9 @@ let hiddenFrames = new Set(JSON.parse(localStorage.getItem(STORE + "-hidden") ||
 let tool = "pen";
 // Roll frames deleted in the editor that exist in the repository; a commit deletes their files.
 let removedNames = new Set();
-// The fatness level the frames came from: "" is the normal one. A commit goes to its folder.
-let loadedLevel = "";
+// The branch and fatness level ("" is the normal one) the frames were read from on GitHub. A commit goes there.
+// null when frames of another size were opened from files, as their folder is not known.
+let loadedFrom = null;
 const undoStack = [], redoStack = [];
 
 const $ = (id) => document.getElementById(id);
@@ -315,7 +316,7 @@ async function loadFromGitHub() {
     const entries = got.filter(Boolean);
     if (!entries.length) throw new Error(`${branch} に絵が見つかりません`);
     setFrames(entries);
-    loadedLevel = level; save();
+    loadedFrom = { branch, level }; save();
     status(`${branch} の ${level || "ふつう"} から ${entries.length} コマを読み込みました`);
   } catch (e) {
     status(`読み込めませんでした: ${e.message}`);
@@ -329,7 +330,7 @@ async function loadFromFiles(fileList) {
     if (bad.length) throw new Error(`名前は sit.txt、sleep.txt、eat.txt、roll0.txt… にしてください: ${bad.map(([n]) => n).join(", ")}`);
     const sameSize = Object.keys(frames).length && entries.every(([, t]) => { const p = parse(t); return p.w === W && p.h === H; });
     if (!confirmDiscard(sameSize ? entries.map(([n]) => n) : undefined)) return;
-    if (!sameSize) loadedLevel = $("level").value;
+    if (!sameSize) loadedFrom = null;
     setFrames(entries, true);
     status(`${entries.length} コマを開きました。開かなかったコマはそのまま残しています`);
   } catch (e) {
@@ -338,7 +339,7 @@ async function loadFromFiles(fileList) {
 }
 
 function save() {
-  const data = { W, H, current, frames: {}, original, removed: [...removedNames], level: loadedLevel };
+  const data = { W, H, current, frames: {}, original, removed: [...removedNames], from: loadedFrom };
   for (const [n, px] of Object.entries(frames)) data.frames[n] = toText(px);
   localStorage.setItem(STORE, JSON.stringify(data));
 }
@@ -348,8 +349,8 @@ function restore() {
     if (!data || !Object.keys(data.frames).length) return false;
     W = data.W; H = data.H; original = data.original || {};
     removedNames = new Set(data.removed || []);
-    loadedLevel = data.level || "";
-    $("level").value = loadedLevel;
+    loadedFrom = data.from || null;
+    if (loadedFrom) { $("branch").value = loadedFrom.branch; $("level").value = loadedFrom.level; }
     frames = {};
     for (const [n, t] of Object.entries(data.frames)) frames[n] = parse(t).px;
     current = frames[data.current] ? data.current : orderedNames()[0];
@@ -789,9 +790,10 @@ function pixelPerfect(pts) {
 }
 
 /* ---------- committing to GitHub ---------- */
-// The token stays in this browser only. Anyone without write access to the repository cannot commit.
-const TOKEN_KEY = STORE + "-token";
-const token = () => localStorage.getItem(TOKEN_KEY) || "";
+// The token is kept in memory only, never in localStorage: every GitHub Pages site of the same user shares
+// this page's origin and could read it there. Anyone without write access to the repository cannot commit.
+let githubToken = "";
+const token = () => githubToken;
 async function githubApi(path, body, method = body ? "POST" : "GET") {
   const r = await fetch(`https://api.github.com/repos/${REPO}/${path}`, {
     method,
@@ -802,21 +804,42 @@ async function githubApi(path, body, method = body ? "POST" : "GET") {
   if (!r.ok) throw new Error(`${r.status} ${json.message || r.statusText}`);
   return json;
 }
-// Commits every changed frame and deleted roll frame in one commit, on top of the branch's head.
-// If someone pushed in between, updating the branch fails instead of overwriting their commit.
+// The text of a picture file at a commit, as toText writes it, or "" if there is no such file.
+// null if the file has another size than the frames being edited.
+async function fileAt(commit, path) {
+  let json;
+  try {
+    json = await githubApi(`contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${commit}`);
+  } catch (e) {
+    if (e.message.startsWith("404")) return "";
+    throw e;
+  }
+  const p = parse(atob(json.content.replace(/\n/g, "")));
+  return p.w === W && p.h === H ? toText(p.px) : null;
+}
+// Commits every changed frame and deleted roll frame in one commit, on top of the branch's head,
+// to the branch and folder the frames were read from. It stops if any of those files has changed on
+// GitHub since then, so that someone else's pictures are not overwritten. Other files keep their changes.
 async function commitToGitHub() {
   if (!token()) { status("先に「トークンを設定」でトークンを入れてください"); return; }
+  if (!loadedFrom) { status("ファイルから開いたコマはコミットできません。GitHub から読み込んで直すか、ダウンロードしてください"); return; }
   const changed = changedNames(), removed = [...removedNames];
   if (!changed.length && !removed.length) { status("直したコマはありません"); return; }
-  const branch = $("branch").value.trim() || "main";
-  const dir = loadedLevel ? `${DIR}/${loadedLevel}` : DIR;
+  const { branch, level } = loadedFrom;
+  const dir = level ? `${DIR}/${level}` : DIR;
   const list = [...changed.map((n) => `${n}.txt`), ...removed.map((n) => `${n}.txt（消す）`)].join("\n");
-  const message = prompt(`${branch} の ${dir} にコミットします。\n${list}\n\nコミットメッセージ:`, `アザラシの絵（${loadedLevel || "ふつう"}）を直す`);
+  const message = prompt(`読み込んだ ${branch} の ${dir} にコミットします。\n${list}\n\nコミットメッセージ:`, `アザラシの絵（${level || "ふつう"}）を直す`);
   if (!message) return;
   status("コミット中…");
   try {
     const ref = `heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
     const head = (await githubApi(`git/ref/${ref}`)).object.sha;
+    const names = [...changed, ...removed];
+    const now = await Promise.all(names.map((n) => fileAt(head, `${dir}/${n}.txt`)));
+    const moved = names.filter((n, i) => now[i] !== (original[n] || ""));
+    if (moved.length) {
+      throw new Error(`${moved.map((n) => n + ".txt").join("、")} が、読み込んだあとに ${branch} で変わっています。直したコマをダウンロードしてから、GitHub から読み込み直してください`);
+    }
     const base = (await githubApi(`git/commits/${head}`)).tree.sha;
     const tree = await githubApi("git/trees", {
       base_tree: base,
@@ -828,6 +851,7 @@ async function commitToGitHub() {
     const commit = await githubApi("git/commits", { message, tree: tree.sha, parents: [head] });
     await githubApi(`git/refs/${ref}`, { sha: commit.sha }, "PATCH");
     for (const n of changed) original[n] = toText(frames[n]);
+    for (const n of removed) delete original[n];
     removedNames.clear();
     refresh(); save();
     status(`${branch} に ${commit.sha.slice(0, 7)} をコミットしました`);
@@ -837,10 +861,10 @@ async function commitToGitHub() {
 }
 $("commit").onclick = commitToGitHub;
 $("token").onclick = () => {
-  const t = prompt("GitHub のトークンを入れてください。fine-grained のトークンで、このリポジトリの Contents に Read and write を許したものです。空にすると消します。", "");
+  const t = prompt("GitHub のトークンを入れてください。fine-grained のトークンで、このリポジトリの Contents に Read and write を許したものです。ページを開き直すと消えます。空にするとすぐ消します。", "");
   if (t === null) return;
-  if (t.trim()) localStorage.setItem(TOKEN_KEY, t.trim()); else localStorage.removeItem(TOKEN_KEY);
-  status(t.trim() ? "トークンを保存しました" : "トークンを消しました");
+  githubToken = t.trim();
+  status(githubToken ? "トークンを入れました。ページを開き直すと消えます" : "トークンを消しました");
 };
 $("copyFrame").onclick = copyFrame;
 $("pasteFrame").onclick = pasteFrame;
@@ -854,16 +878,16 @@ $("clear").onclick = () => { pushUndo(); frames[current] = new Uint8Array(W * H)
 $("addRoll").onclick = () => {
   const rolls = rollNames(), name = `roll${rolls.length}`;
   frames[name] = rolls.length ? frames[rolls[rolls.length - 1]].slice() : new Uint8Array(W * H);
-  original[name] = "";
-  removedNames.delete(name);
+  if (!removedNames.delete(name)) original[name] = "";
   current = name; refresh(); save();
 };
 $("delRoll").onclick = () => {
   const rolls = rollNames(); if (rolls.length <= 1) return;
   const name = rolls[rolls.length - 1];
   if (!confirm(`${name}.txt を消しますか？ GitHub にコミットすると、リポジトリのファイルも消えます。ダウンロードで直すときは、リポジトリでも同じファイルを消してください。`)) return;
-  if (original[name]) removedNames.add(name);
-  delete frames[name]; delete original[name];
+  // The original of a file in the repository stays, so that a commit can check nobody changed it
+  if (original[name]) removedNames.add(name); else delete original[name];
+  delete frames[name];
   hiddenFrames.delete(name);
   if (!shownRolls().length) hiddenFrames.clear();
   saveHidden();

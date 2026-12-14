@@ -38,9 +38,11 @@
 ドット絵は [ドット絵エディタ](https://mozumasu.github.io/zmk-keyboard-toucan2/)（[docs/index.html](docs/index.html)）で直せます。
 
 1. エディタでブランチを選んで読み込み、コマを直す
-2. 「直したコマを GitHub にコミット」で、読み込んだブランチとフォルダにコミットする
+2. 「直したコマを GitHub にコミット」で、GitHub から読み込んだブランチとフォルダにコミットする
    - はじめに「トークンを設定」で GitHub のトークンを入れる。fine-grained のトークンで、このリポジトリだけの Contents に Read and write を許したものにする
-   - トークンはそのブラウザにだけ残る。このリポジトリに書き込めない人はコミットできない
+   - トークンはブラウザに保存せず、ページを開き直すと消える。このリポジトリに書き込めない人はコミットできない
+   - 読み込んだあとに同じファイルを誰かが変えていたら、上書きせずに止まる
+   - 読み込んだ絵と大きさの違うコマをファイルから開いたあとは、コミットできない
    - トークンを使わないときは、「直したコマをダウンロード」で `.txt` を保存し、[boards/shields/nice_view_gem/assets/seal/](boards/shields/nice_view_gem/assets/seal/) の同じ名前のファイルを置き換えて push する
 3. GitHub Actions ([seal-images.yml](.github/workflows/seal-images.yml)) が `seal_images.h` を作り直してコミットし、ファームウェアをビルドし直す
 
