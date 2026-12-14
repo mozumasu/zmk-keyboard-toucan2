@@ -37,9 +37,13 @@
 ドット絵は [ドット絵エディタ](https://mozumasu.github.io/zmk-keyboard-toucan2/)（[docs/index.html](docs/index.html)）で直せます。
 
 1. エディタでブランチを選んで読み込み、コマを直す
-2. 「直したコマをダウンロード」で `.txt` を保存する
-3. [boards/shields/nice_view_gem/assets/seal/](boards/shields/nice_view_gem/assets/seal/) の同じ名前のファイルを置き換えて push する
-4. GitHub Actions ([seal-images.yml](.github/workflows/seal-images.yml)) が `seal_images.h` を作り直してコミットし、ファームウェアをビルドし直す
+2. 「直したコマを GitHub にコミット」で、読み込んだブランチとフォルダにコミットする
+   - はじめに「トークンを設定」で GitHub のトークンを入れる。fine-grained のトークンで、このリポジトリだけの Contents に Read and write を許したものにする
+   - トークンはそのブラウザにだけ残る。このリポジトリに書き込めない人はコミットできない
+   - トークンを使わないときは、「直したコマをダウンロード」で `.txt` を保存し、[boards/shields/nice_view_gem/assets/seal/](boards/shields/nice_view_gem/assets/seal/) の同じ名前のファイルを置き換えて push する
+3. GitHub Actions ([seal-images.yml](.github/workflows/seal-images.yml)) が `seal_images.h` を作り直してコミットし、ファームウェアをビルドし直す
+
+コピーしたコマは大きさの違うコマにも貼り付けられます。たとえば元の絵（39×39）の `sit.txt` をコピーし、`fat3` を読み込んでから貼り付けると、線をなめらかにしてから 57×57 に拡大して貼ります。
 
 絵のファイルは `#` と `.` で 1 行ずつ描いたテキストファイルです。
 
