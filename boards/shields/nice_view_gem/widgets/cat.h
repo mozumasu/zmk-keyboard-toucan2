@@ -7,6 +7,8 @@
 #define CAT_SIT 0
 #define CAT_WALK 1
 #define CAT_SLEEP 2
+/* The seal chews while a finger moves on the trackpad. */
+#define CAT_EAT 3
 
 /* Which way the cat faces. CAT_DIR_RIGHT is 0 so that a zeroed state starts facing right. */
 #define CAT_DIR_RIGHT 0
@@ -36,6 +38,13 @@
 #define SEAL_TREAT_MOVE 1500
 #define SEAL_DIGEST_MS 30000
 #define SEAL_LEVEL_TREATS 20
+
+/*
+ * While a finger moves on the trackpad, the seal chews: it switches between its sitting picture and
+ * the one with the mouth closed every SEAL_CHEW_FRAME_MS, until the finger has not moved for SEAL_CHEW_MS.
+ */
+#define SEAL_CHEW_FRAME_MS 250
+#define SEAL_CHEW_MS 500
 
 struct cat_status_state {
     bool pressed;

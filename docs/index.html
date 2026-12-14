@@ -157,6 +157,7 @@
       <button id="play" class="on">転がる</button>
       <button id="sit">座る</button>
       <button id="sleep">寝る</button>
+      <button id="eat">食べる</button>
       <label>速さ <input type="range" id="speed" min="1" max="10" value="5"></label>
     </div>
     <h2 style="margin-top:12px">保存</h2>
@@ -183,7 +184,7 @@ const SCREEN_W = 144, SCREEN_H = 168, CAT_LEFT = 12, CAT_Y = 71, STEP_PX = 3, X_
 // Every picture stands on the ground line of the 39x39 pictures in DIR, as cat.c draws them.
 const GROUND_Y = CAT_Y + 39;
 // The folders of the fatter pictures in DIR: fat1, fat2, ...
-const FAT_LEVELS = 5;
+const FAT_LEVELS = 3;
 const STORE = "toucan-seal-editor";
 
 let W = 39, H = 39;
@@ -226,7 +227,7 @@ function toggleHidden(name) {
   drawScreen();
 }
 function orderedNames() {
-  return [...(frames.sit ? ["sit"] : []), ...rollNames(), ...(frames.sleep ? ["sleep"] : [])];
+  return [...["sit", "eat"].filter((n) => frames[n]), ...rollNames(), ...(frames.sleep ? ["sleep"] : [])];
 }
 
 function parse(text) {
@@ -290,12 +291,12 @@ async function loadFromGitHub() {
     let names;
     const api = await fetch(`https://api.github.com/repos/${REPO}/contents/${dir}?ref=${encodeURIComponent(branch)}`);
     if (api.ok) {
-      names = (await api.json()).map((f) => f.name).filter((n) => /^(sit|sleep|roll\d+)\.txt$/.test(n));
+      names = (await api.json()).map((f) => f.name).filter((n) => /^(sit|sleep|eat|roll\d+)\.txt$/.test(n));
     } else if (api.status === 404) {
       throw new Error(`${branch} に ${dir} がありません`);
     } else {
       // The API allows only a few requests an hour without a token: guess the names instead.
-      names = ["sit.txt", "sleep.txt"];
+      names = ["sit.txt", "sleep.txt", "eat.txt"];
       for (let i = 0; i < 64; i++) names.push(`roll${i}.txt`);
     }
     // Keep the slashes of a branch such as feat/foo: raw.githubusercontent.com does not decode %2F.
@@ -318,8 +319,8 @@ async function loadFromGitHub() {
 async function loadFromFiles(fileList) {
   try {
     const entries = await Promise.all([...fileList].map(async (f) => [f.name.replace(/\.txt$/, ""), await f.text()]));
-    const bad = entries.filter(([n]) => !/^(sit|sleep|roll\d+)$/.test(n));
-    if (bad.length) throw new Error(`名前は sit.txt、sleep.txt、roll0.txt… にしてください: ${bad.map(([n]) => n).join(", ")}`);
+    const bad = entries.filter(([n]) => !/^(sit|sleep|eat|roll\d+)$/.test(n));
+    if (bad.length) throw new Error(`名前は sit.txt、sleep.txt、eat.txt、roll0.txt… にしてください: ${bad.map(([n]) => n).join(", ")}`);
     const sameSize = Object.keys(frames).length && entries.every(([, t]) => { const p = parse(t); return p.w === W && p.h === H; });
     if (!confirmDiscard(sameSize ? entries.map(([n]) => n) : undefined)) return;
     if (!sameSize) loadedLevel = $("level").value;
@@ -427,7 +428,9 @@ function nextFrame(name) {
   const rolls = shownRolls(name);
   const i = rolls.indexOf(name);
   if (i >= 0) return rolls.length > 1 ? rolls[(i + 1) % rolls.length] : null;
-  return name === "sit" ? "sleep" : null;
+  // The seal chews by switching between sit and eat
+  if (name === "sit") return frames.eat ? "eat" : frames.sleep ? "sleep" : null;
+  return name === "eat" ? "sit" : null;
 }
 // all: count hidden frames too, for actions that change frames rather than show them.
 function previousFrame(name, all = false) {
@@ -435,7 +438,7 @@ function previousFrame(name, all = false) {
   const i = rolls.indexOf(name);
   if (i > 0) return rolls[i - 1];
   if (i === 0) return rolls[rolls.length - 1] !== name ? rolls[rolls.length - 1] : null;
-  return name === "sleep" ? "sit" : null;
+  return name === "sleep" || name === "eat" ? "sit" : null;
 }
 
 function pushUndo() {
@@ -510,7 +513,7 @@ function refresh() {
     const label = document.createElement("div");
     const changed = original[name] !== toText(frames[name]);
     label.innerHTML = `<div class="name">${name}.txt</div>` +
-      `<div class="status">${name === "sit" ? "座る・ジャンプ" : name === "sleep" ? "寝る" : "転がる"}</div>` +
+      `<div class="status">${{ sit: "座る・ジャンプ", eat: "もぐもぐ（口を閉じる）", sleep: "寝る" }[name] || "転がる"}</div>` +
       (changed ? `<div class="dirty">直したコマ</div>` : "");
     el.appendChild(label);
     if (/^roll\d+$/.test(name)) {
@@ -540,7 +543,8 @@ const SCALE = 2;
 screen.width = SCREEN_W * SCALE; screen.height = SCREEN_H * SCALE;
 // The preview replays one trip to the right edge and back, one step per key press.
 // sim.t is the step in that trip; the seek bar moves it.
-const sim = { mode: "roll", t: 0, playing: true };
+// In "eat", sim.chew counts the chewing frames: odd ones show eat (mouth closed), even ones sit.
+const sim = { mode: "roll", t: 0, chew: 0, playing: true };
 function tripLength() {
   const max = X_SPAN - W;
   let x = 0, dir = 1, n = 0;
@@ -562,7 +566,7 @@ function drawScreen() {
   sctx.fillRect(0, 0, screen.width, screen.height);
   const rolls = shownRolls();
   const rolling = sim.mode === "roll" && rolls.length;
-  const name = rolling ? rolls[sim.t % rolls.length] : sim.mode;
+  const name = rolling ? rolls[sim.t % rolls.length] : sim.mode === "eat" ? (sim.chew % 2 ? "eat" : "sit") : sim.mode;
   const { x: cx, dir } = rolling ? stateAt(sim.t) : { x: 0, dir: -1 };
   const px = frames[name];
   if (px) {
@@ -589,13 +593,14 @@ function advance(d) {
 let timer = null;
 function tick() {
   if (sim.playing && sim.mode === "roll") advance(1);
+  if (sim.playing && sim.mode === "eat") sim.chew++;
   drawScreen();
   timer = setTimeout(tick, 440 - 40 * +$("speed").value);
 }
 function setPlaying(on) { sim.playing = on; drawScreen(); }
 function setMode(m) {
   sim.mode = m;
-  for (const [id, mode] of [["play", "roll"], ["sit", "sit"], ["sleep", "sleep"]]) $(id).classList.toggle("on", m === mode);
+  for (const [id, mode] of [["play", "roll"], ["sit", "sit"], ["sleep", "sleep"], ["eat", "eat"]]) $(id).classList.toggle("on", m === mode);
   drawScreen();
 }
 
@@ -822,6 +827,7 @@ $("stepFwd").onclick = () => { setPlaying(false); advance(1); drawScreen(); };
 $("seek").oninput = (e) => { sim.playing = false; sim.t = +e.target.value; drawScreen(); };
 $("sit").onclick = () => setMode("sit");
 $("sleep").onclick = () => setMode("sleep");
+$("eat").onclick = () => setMode("eat");
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
   const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
