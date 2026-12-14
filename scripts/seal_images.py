@@ -5,7 +5,9 @@ Each picture in boards/shields/nice_view_gem/assets/seal/ is drawn facing left,
 one text line per pixel row: '#' is a lit pixel and '.' is a blank one.
 sit.txt is the seal sitting upright, shown when typing stops and while it jumps,
 rollN.txt are the frames it cycles through while rolling, in order,
-and sleep.txt is the picture shown while the keyboard is idle.
+sleep.txt is the picture shown while the keyboard is idle,
+and eat.txt is sit.txt with the mouth closed: the seal chews by switching between the two
+while a finger moves on the trackpad.
 All pictures must have the same width and height.
 
 The subfolders fat1/, fat2/, ... hold the same set of pictures for the seal after it has eaten
@@ -77,7 +79,7 @@ def read_level(src_dir):
     )
     if [int(p.stem[4:]) for p in rolls] != list(range(len(rolls))) or not rolls:
         sys.exit(f"{src_dir}: need roll0.txt, roll1.txt, ... numbered without gaps")
-    still = [src_dir / "sit.txt", src_dir / "sleep.txt"]
+    still = [src_dir / "sit.txt", src_dir / "sleep.txt", src_dir / "eat.txt"]
     for path in still:
         if not path.exists():
             sys.exit(f"{path}: missing")
@@ -131,6 +133,7 @@ def main():
         "    const lv_img_dsc_t *roll[2][CAT_ROLL_FRAMES];",
         "    const lv_img_dsc_t *sit[2];",
         "    const lv_img_dsc_t *sleep[2];",
+        "    const lv_img_dsc_t *eat[2];",
         "};",
         "",
         "static const struct seal_pictures seal_levels[SEAL_LEVELS] = {",
@@ -145,6 +148,7 @@ def main():
             f"                 {{{rolls[1]}}}}},",
             f"        .sit = {{&cat_{prefix}sit_r, &cat_{prefix}sit_l}},",
             f"        .sleep = {{&cat_{prefix}sleep_r, &cat_{prefix}sleep_l}},",
+            f"        .eat = {{&cat_{prefix}eat_r, &cat_{prefix}eat_l}},",
             "    },",
         ]
     parts += ["};", ""]

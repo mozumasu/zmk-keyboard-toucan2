@@ -14,7 +14,7 @@
  * Moving a finger on the trackpad feeds the seal treats. The more treats it holds, the bigger the pictures it is drawn
  * with (assets/seal/fat1/, fat2/, ...), and they stay on the same ground line. It slowly digests them again.
  * Its weight is worked out only when something already wakes the display (a treat, a key press, an activity change),
- * so no timer runs for it.
+ * so no timer runs for it. While the finger moves, the sitting seal chews, opening and closing its mouth.
  *
  * The cat walks with two alternating frames, stands still when typing stops and lies down to sleep.
  */
@@ -99,6 +99,9 @@ void draw_cat_status(lv_obj_t *canvas, const struct status_state *state) {
         break;
     case CAT_SLEEP:
         img = pics->sleep[dir];
+        break;
+    case CAT_EAT:
+        img = state->seal_chew % 2 ? pics->eat[dir] : pics->sit[dir];
         break;
     default:
         img = pics->sit[dir];

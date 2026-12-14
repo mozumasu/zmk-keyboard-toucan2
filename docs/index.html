@@ -39,7 +39,7 @@
     padding: 16px 20px;
     align-items: start;
   }
-  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } }
   section {
     background: var(--panel);
     border: 1px solid var(--line);
@@ -76,7 +76,8 @@
   .frame .dirty { color: var(--accent); font-size: 12px; }
   .frame.hidden canvas, .frame.hidden .name { opacity: 0.35; }
   .frame .eye { margin-left: auto; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
-  #grid { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; max-width: 100%; }
+  .gridwrap { overflow: auto; max-width: 100%; }
+  #grid { display: block; cursor: crosshair; touch-action: none; }
   #screen { display: block; image-rendering: pixelated; background: var(--lcd); margin: 0 auto; cursor: pointer; }
   .player { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
   .player input[type="range"] { flex: 1; }
@@ -124,8 +125,19 @@
       <label><input type="checkbox" id="onion" checked> 前のコマを薄い青で出す</label>
       <label><input type="checkbox" id="onionNext"> 次のコマを薄い赤で出す</label>
     </div>
-    <canvas id="grid"></canvas>
-    <p class="hint">左クリックで塗り、右クリックか消しゴムで消します。左向きの絵だけを描きます。右向きは左右を反転して作ります。</p>
+    <div class="row">
+      <label><input type="checkbox" id="compare"> 同じ名前の</label>
+      <select id="compareLevel" aria-label="比べる太り具合"></select>
+      <label>の絵を薄い緑で出す</label>
+      <label><input type="checkbox" id="compareFit" checked> 大きさを合わせる</label>
+    </div>
+    <div class="row">
+      <button id="zoomOut" title="縮小">－</button>
+      <button id="zoomIn" title="拡大">＋</button>
+      <button id="zoomFit">全体を表示</button>
+    </div>
+    <div class="gridwrap" id="gridWrap"><canvas id="grid"></canvas></div>
+    <p class="hint">左クリックか指でなぞって塗り、右クリックか消しゴムで消します。スマホでは 2 本指で拡大・縮小と移動ができます。左向きの絵だけを描きます。右向きは左右を反転して作ります。</p>
     <div class="row" style="margin-top:8px">
       <button id="copyFrame" title="このコマをコピー (⌘C)">コピー</button>
       <button id="pasteFrame" title="コピーしたコマを、このコマに貼り付け (⌘V)" disabled>貼り付け</button>
@@ -151,6 +163,7 @@
       <button id="play" class="on">転がる</button>
       <button id="sit">座る</button>
       <button id="sleep">寝る</button>
+      <button id="eat">食べる</button>
       <label>速さ <input type="range" id="speed" min="1" max="10" value="5"></label>
     </div>
     <h2 style="margin-top:12px">保存</h2>
@@ -158,8 +171,13 @@
       <button id="dlOne">このコマをダウンロード</button>
       <button id="dlAll">直したコマをダウンロード</button>
     </div>
+    <div class="row" style="margin-top:8px">
+      <button id="commit">直したコマを GitHub にコミット</button>
+      <button id="token">トークンを設定</button>
+    </div>
     <textarea id="text" spellcheck="false" readonly></textarea>
     <p class="hint">ダウンロードしたファイルで <code>boards/shields/nice_view_gem/assets/seal/</code>（太った絵は <code>fat1/</code> などのフォルダ）の同じ名前のファイルを置き換えて push すると、GitHub Actions が <code>seal_images.h</code> を作り直します。</p>
+    <p class="hint">「GitHub にコミット」は、上のブランチの、読み込んだ太り具合のフォルダに直したコマをコミットします。このリポジトリに書き込めるトークンが要ります。fine-grained のトークンで、このリポジトリだけの Contents に Read and write を許してください。トークンはこのブラウザにだけ残ります。</p>
   </section>
 </main>
 
@@ -172,7 +190,7 @@ const SCREEN_W = 144, SCREEN_H = 168, CAT_LEFT = 12, CAT_Y = 71, STEP_PX = 3, X_
 // Every picture stands on the ground line of the 39x39 pictures in DIR, as cat.c draws them.
 const GROUND_Y = CAT_Y + 39;
 // The folders of the fatter pictures in DIR: fat1, fat2, ...
-const FAT_LEVELS = 5;
+const FAT_LEVELS = 3;
 const STORE = "toucan-seal-editor";
 
 let W = 39, H = 39;
@@ -182,6 +200,10 @@ let current = "sit";
 // Roll frames skipped by the preview and the onion skins. Only the editor uses this.
 let hiddenFrames = new Set(JSON.parse(localStorage.getItem(STORE + "-hidden") || "[]"));
 let tool = "pen";
+// Roll frames deleted in the editor that exist in the repository; a commit deletes their files.
+let removedNames = new Set();
+// The fatness level the frames came from: "" is the normal one. A commit goes to its folder.
+let loadedLevel = "";
 const undoStack = [], redoStack = [];
 
 const $ = (id) => document.getElementById(id);
@@ -211,7 +233,7 @@ function toggleHidden(name) {
   drawScreen();
 }
 function orderedNames() {
-  return [...(frames.sit ? ["sit"] : []), ...rollNames(), ...(frames.sleep ? ["sleep"] : [])];
+  return [...["sit", "eat"].filter((n) => frames[n]), ...rollNames(), ...(frames.sleep ? ["sleep"] : [])];
 }
 
 function parse(text) {
@@ -250,7 +272,7 @@ function setFrames(entries, merge = false) {
     if (p.w !== w || p.h !== h) throw new Error(`${name}.txt の大きさが ${w}×${h} ではありません`);
   }
   const keep = merge && Object.keys(frames).length && w === W && h === H;
-  if (!keep) { frames = {}; original = {}; hiddenFrames.clear(); saveHidden(); }
+  if (!keep) { frames = {}; original = {}; removedNames.clear(); hiddenFrames.clear(); saveHidden(); }
   W = w; H = h;
   for (const [name, , p] of parsed) { frames[name] = p.px; original[name] = toText(p.px); }
   if (!keep || !frames[current]) current = frames.sit ? "sit" : orderedNames()[0];
@@ -275,12 +297,12 @@ async function loadFromGitHub() {
     let names;
     const api = await fetch(`https://api.github.com/repos/${REPO}/contents/${dir}?ref=${encodeURIComponent(branch)}`);
     if (api.ok) {
-      names = (await api.json()).map((f) => f.name).filter((n) => /^(sit|sleep|roll\d+)\.txt$/.test(n));
+      names = (await api.json()).map((f) => f.name).filter((n) => /^(sit|sleep|eat|roll\d+)\.txt$/.test(n));
     } else if (api.status === 404) {
       throw new Error(`${branch} に ${dir} がありません`);
     } else {
       // The API allows only a few requests an hour without a token: guess the names instead.
-      names = ["sit.txt", "sleep.txt"];
+      names = ["sit.txt", "sleep.txt", "eat.txt"];
       for (let i = 0; i < 64; i++) names.push(`roll${i}.txt`);
     }
     // Keep the slashes of a branch such as feat/foo: raw.githubusercontent.com does not decode %2F.
@@ -293,6 +315,7 @@ async function loadFromGitHub() {
     const entries = got.filter(Boolean);
     if (!entries.length) throw new Error(`${branch} に絵が見つかりません`);
     setFrames(entries);
+    loadedLevel = level; save();
     status(`${branch} の ${level || "ふつう"} から ${entries.length} コマを読み込みました`);
   } catch (e) {
     status(`読み込めませんでした: ${e.message}`);
@@ -302,10 +325,11 @@ async function loadFromGitHub() {
 async function loadFromFiles(fileList) {
   try {
     const entries = await Promise.all([...fileList].map(async (f) => [f.name.replace(/\.txt$/, ""), await f.text()]));
-    const bad = entries.filter(([n]) => !/^(sit|sleep|roll\d+)$/.test(n));
-    if (bad.length) throw new Error(`名前は sit.txt、sleep.txt、roll0.txt… にしてください: ${bad.map(([n]) => n).join(", ")}`);
+    const bad = entries.filter(([n]) => !/^(sit|sleep|eat|roll\d+)$/.test(n));
+    if (bad.length) throw new Error(`名前は sit.txt、sleep.txt、eat.txt、roll0.txt… にしてください: ${bad.map(([n]) => n).join(", ")}`);
     const sameSize = Object.keys(frames).length && entries.every(([, t]) => { const p = parse(t); return p.w === W && p.h === H; });
     if (!confirmDiscard(sameSize ? entries.map(([n]) => n) : undefined)) return;
+    if (!sameSize) loadedLevel = $("level").value;
     setFrames(entries, true);
     status(`${entries.length} コマを開きました。開かなかったコマはそのまま残しています`);
   } catch (e) {
@@ -314,7 +338,7 @@ async function loadFromFiles(fileList) {
 }
 
 function save() {
-  const data = { W, H, current, frames: {}, original };
+  const data = { W, H, current, frames: {}, original, removed: [...removedNames], level: loadedLevel };
   for (const [n, px] of Object.entries(frames)) data.frames[n] = toText(px);
   localStorage.setItem(STORE, JSON.stringify(data));
 }
@@ -323,6 +347,9 @@ function restore() {
     const data = JSON.parse(localStorage.getItem(STORE));
     if (!data || !Object.keys(data.frames).length) return false;
     W = data.W; H = data.H; original = data.original || {};
+    removedNames = new Set(data.removed || []);
+    loadedLevel = data.level || "";
+    $("level").value = loadedLevel;
     frames = {};
     for (const [n, t] of Object.entries(data.frames)) frames[n] = parse(t).px;
     current = frames[data.current] ? data.current : orderedNames()[0];
@@ -336,9 +363,21 @@ function restore() {
 /* ---------- editing ---------- */
 const grid = $("grid"), gctx = grid.getContext("2d");
 let CELL = 14;
+// The size of a cell on screen in CSS pixels, or 0 to fit the grid to the width it has.
+let zoom = 0;
+const ZOOM_MIN = 4, ZOOM_MAX = 40;
+function cellCss() { return CELL / (window.devicePixelRatio || 1); }
+// The canvas is drawn in device pixels, so that the grid lines stay 1 pixel wide and evenly spaced.
 function resizeGrid() {
-  CELL = Math.max(8, Math.min(16, Math.floor(620 / Math.max(W, H))));
+  const dpr = window.devicePixelRatio || 1;
+  const fit = Math.max(ZOOM_MIN, Math.min(16, Math.floor(Math.min($("gridWrap").clientWidth || 620, 620) / Math.max(W, H))));
+  CELL = Math.round((zoom || fit) * dpr);
   grid.width = W * CELL + 1; grid.height = H * CELL + 1;
+  grid.style.width = `${grid.width / dpr}px`; grid.style.height = `${grid.height / dpr}px`;
+}
+function setZoom(css) {
+  zoom = css && Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, css));
+  resizeGrid(); drawGrid();
 }
 function drawGrid() {
   const px = frames[current];
@@ -348,6 +387,7 @@ function drawGrid() {
     gctx.fillStyle = color;
     for (let i = 0; i < W * H; i++) if (frames[name][i]) gctx.fillRect((i % W) * CELL, Math.floor(i / W) * CELL, CELL, CELL);
   };
+  drawCompare();
   if ($("onionNext").checked) ghost(nextFrame(current), "rgba(208,47,47,0.18)");
   if ($("onion").checked) ghost(previousFrame(current), "rgba(47,95,208,0.18)");
   gctx.fillStyle = "#1d1d1b";
@@ -359,11 +399,56 @@ function drawGrid() {
   // ground line: every picture should touch the bottom edge
   gctx.strokeStyle = "#c0392b"; gctx.beginPath(); gctx.moveTo(0, H * CELL + 0.5); gctx.lineTo(W * CELL, H * CELL + 0.5); gctx.stroke();
 }
+/* ---------- comparing with another fatness level ---------- */
+// The pictures of the chosen level, read from GitHub: name -> { w, h, px }
+let compareFrames = {};
+let compareKey = "";
+async function loadCompare() {
+  const branch = $("branch").value.trim() || "main";
+  const level = $("compareLevel").value;
+  const key = `${branch}:${level}`;
+  if (key === compareKey) return;
+  compareKey = key;
+  compareFrames = {};
+  const dir = level ? `${DIR}/${level}` : DIR;
+  const ref = branch.split("/").map(encodeURIComponent).join("/");
+  const names = orderedNames();
+  const got = await Promise.all(names.map(async (n) => {
+    try {
+      const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${ref}/${dir}/${n}.txt`);
+      return r.ok ? [n, parse(await r.text())] : null;
+    } catch { return null; }
+  }));
+  if (key !== compareKey) return;
+  for (const e of got) if (e) compareFrames[e[0]] = e[1];
+  status(Object.keys(compareFrames).length
+    ? `比べる絵を ${branch} の ${level || "ふつう"} から読み込みました`
+    : `比べる絵が ${branch} の ${level || "ふつう"} に見つかりません`);
+  drawGrid();
+}
+// The pictures stand on the same ground line and start at the same left edge, as on the screen.
+// With "fit", the other picture is stretched to this one's size so that its lines can be traced.
+function drawCompare() {
+  const c = $("compare").checked && compareFrames[current];
+  if (!c) return;
+  const fit = $("compareFit").checked;
+  const sw = fit ? c.w / W : 1, sh = fit ? c.h / H : 1;
+  const top = fit ? 0 : H - c.h;
+  gctx.fillStyle = "rgba(40,150,80,0.28)";
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const cx = Math.floor(x * sw), cy = Math.floor((y - top) * sh);
+    if (cx < 0 || cy < 0 || cx >= c.w || cy >= c.h || !c.px[cy * c.w + cx]) continue;
+    gctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+  }
+}
+
 function nextFrame(name) {
   const rolls = shownRolls(name);
   const i = rolls.indexOf(name);
   if (i >= 0) return rolls.length > 1 ? rolls[(i + 1) % rolls.length] : null;
-  return name === "sit" ? "sleep" : null;
+  // The seal chews by switching between sit and eat
+  if (name === "sit") return frames.eat ? "eat" : frames.sleep ? "sleep" : null;
+  return name === "eat" ? "sit" : null;
 }
 // all: count hidden frames too, for actions that change frames rather than show them.
 function previousFrame(name, all = false) {
@@ -371,7 +456,7 @@ function previousFrame(name, all = false) {
   const i = rolls.indexOf(name);
   if (i > 0) return rolls[i - 1];
   if (i === 0) return rolls[rolls.length - 1] !== name ? rolls[rolls.length - 1] : null;
-  return name === "sleep" ? "sit" : null;
+  return name === "sleep" || name === "eat" ? "sit" : null;
 }
 
 function pushUndo() {
@@ -398,7 +483,30 @@ function cellAt(ev) {
   return x >= 0 && x < W && y >= 0 && y < H ? y * W + x : -1;
 }
 grid.addEventListener("contextmenu", (e) => e.preventDefault());
+// Fingers on the grid: one draws, two pinch to zoom and drag to scroll.
+const touches = new Map();
+let pinch = null;
+function fingers() {
+  const [a, b] = [...touches.values()];
+  return { dist: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+}
+function endTouch(e) {
+  touches.delete(e.pointerId);
+  if (touches.size < 2) pinch = null;
+}
 grid.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch") touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touches.size === 2) {
+    // The first finger has started a stroke: take it back, as the two fingers zoom instead
+    if (painting !== null) {
+      const [name, px] = undoStack.pop();
+      frames[name] = px; painting = null; drawGrid();
+    }
+    const wrap = $("gridWrap");
+    pinch = { ...fingers(), cell: cellCss(), scroll: [wrap.scrollLeft, wrap.scrollTop] };
+    return;
+  }
+  if (touches.size > 2 || pinch) return;
   const i = cellAt(e); if (i < 0) return;
   pushUndo();
   painting = e.button === 2 || tool === "eraser" ? 0 : 1;
@@ -406,11 +514,31 @@ grid.addEventListener("pointerdown", (e) => {
   frames[current][i] = painting; drawGrid();
 });
 grid.addEventListener("pointermove", (e) => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch && touches.size === 2) {
+    // Keep the point of the picture that was under the fingers under them
+    const wrap = $("gridWrap"), box = wrap.getBoundingClientRect(), { dist, mid } = fingers();
+    const cell = Math.round(pinch.cell * dist / pinch.dist);
+    if (cell !== Math.round(cellCss())) setZoom(cell);
+    const k = cellCss() / pinch.cell;
+    wrap.scrollLeft = (pinch.scroll[0] + pinch.mid[0] - box.left) * k - (mid[0] - box.left);
+    wrap.scrollTop = (pinch.scroll[1] + pinch.mid[1] - box.top) * k - (mid[1] - box.top);
+    return;
+  }
   if (painting === null) return;
   const i = cellAt(e); if (i < 0 || frames[current][i] === painting) return;
   frames[current][i] = painting; drawGrid();
 });
-grid.addEventListener("pointerup", () => { if (painting !== null) { painting = null; refresh(); save(); } });
+function endStroke(e) {
+  endTouch(e);
+  if (painting !== null) { painting = null; refresh(); save(); }
+}
+grid.addEventListener("pointerup", endStroke);
+grid.addEventListener("pointercancel", endStroke);
+$("zoomIn").onclick = () => setZoom(Math.ceil(cellCss() * 1.25));
+$("zoomOut").onclick = () => setZoom(Math.floor(cellCss() / 1.25));
+$("zoomFit").onclick = () => setZoom(0);
+window.addEventListener("resize", () => { resizeGrid(); drawGrid(); });
 
 function setTool(t) {
   tool = t;
@@ -446,7 +574,7 @@ function refresh() {
     const label = document.createElement("div");
     const changed = original[name] !== toText(frames[name]);
     label.innerHTML = `<div class="name">${name}.txt</div>` +
-      `<div class="status">${name === "sit" ? "座る・ジャンプ" : name === "sleep" ? "寝る" : "転がる"}</div>` +
+      `<div class="status">${{ sit: "座る・ジャンプ", eat: "もぐもぐ（口を閉じる）", sleep: "寝る" }[name] || "転がる"}</div>` +
       (changed ? `<div class="dirty">直したコマ</div>` : "");
     el.appendChild(label);
     if (/^roll\d+$/.test(name)) {
@@ -476,7 +604,8 @@ const SCALE = 2;
 screen.width = SCREEN_W * SCALE; screen.height = SCREEN_H * SCALE;
 // The preview replays one trip to the right edge and back, one step per key press.
 // sim.t is the step in that trip; the seek bar moves it.
-const sim = { mode: "roll", t: 0, playing: true };
+// In "eat", sim.chew counts the chewing frames: odd ones show eat (mouth closed), even ones sit.
+const sim = { mode: "roll", t: 0, chew: 0, playing: true };
 function tripLength() {
   const max = X_SPAN - W;
   let x = 0, dir = 1, n = 0;
@@ -498,7 +627,7 @@ function drawScreen() {
   sctx.fillRect(0, 0, screen.width, screen.height);
   const rolls = shownRolls();
   const rolling = sim.mode === "roll" && rolls.length;
-  const name = rolling ? rolls[sim.t % rolls.length] : sim.mode;
+  const name = rolling ? rolls[sim.t % rolls.length] : sim.mode === "eat" ? (sim.chew % 2 ? "eat" : "sit") : sim.mode;
   const { x: cx, dir } = rolling ? stateAt(sim.t) : { x: 0, dir: -1 };
   const px = frames[name];
   if (px) {
@@ -525,20 +654,25 @@ function advance(d) {
 let timer = null;
 function tick() {
   if (sim.playing && sim.mode === "roll") advance(1);
+  if (sim.playing && sim.mode === "eat") sim.chew++;
   drawScreen();
   timer = setTimeout(tick, 440 - 40 * +$("speed").value);
 }
 function setPlaying(on) { sim.playing = on; drawScreen(); }
 function setMode(m) {
   sim.mode = m;
-  for (const [id, mode] of [["play", "roll"], ["sit", "sit"], ["sleep", "sleep"]]) $(id).classList.toggle("on", m === mode);
+  for (const [id, mode] of [["play", "roll"], ["sit", "sit"], ["sleep", "sleep"], ["eat", "eat"]]) $(id).classList.toggle("on", m === mode);
   drawScreen();
 }
 
 /* ---------- wiring ---------- */
 $("level").innerHTML = `<option value="">ふつう</option>` +
   Array.from({ length: FAT_LEVELS }, (_, i) => `<option>fat${i + 1}</option>`).join("");
-$("load").onclick = loadFromGitHub;
+$("compareLevel").innerHTML = $("level").innerHTML;
+$("compare").onchange = () => { if ($("compare").checked) loadCompare(); drawGrid(); };
+$("compareLevel").onchange = () => { $("compare").checked = true; loadCompare(); };
+$("compareFit").onchange = drawGrid;
+$("load").onclick = async () => { await loadFromGitHub(); if ($("compare").checked) loadCompare(); };
 $("pick").onclick = () => $("files").click();
 $("files").onchange = (e) => loadFromFiles(e.target.files);
 document.addEventListener("dragover", (e) => e.preventDefault());
@@ -552,9 +686,10 @@ $("onionNext").onchange = drawGrid;
 // The copied frame is kept as text, so that it survives switching frames and reloading the page.
 let copied = JSON.parse(localStorage.getItem(STORE + "-copied") || "null");
 function updatePasteButton() {
-  const ok = copied && copied.w === W && copied.h === H;
-  $("pasteFrame").disabled = !ok;
-  $("pasteFrame").textContent = ok ? `貼り付け (${copied.name})` : "貼り付け";
+  $("pasteFrame").disabled = !copied || !Object.keys(frames).length;
+  $("pasteFrame").textContent = !copied ? "貼り付け"
+    : copied.w === W && copied.h === H ? `貼り付け (${copied.name})`
+    : `貼り付け (${copied.name} を ${copied.w}×${copied.h} から ${W}×${H} に)`;
 }
 function copyFrame() {
   copied = { name: current, w: W, h: H, text: toText(frames[current]) };
@@ -563,12 +698,150 @@ function copyFrame() {
   status(`${current}.txt をコピーしました`);
 }
 function pasteFrame() {
-  if (!copied || copied.w !== W || copied.h !== H) return;
+  if (!copied || !frames[current]) return;
   pushUndo();
-  frames[current] = parse(copied.text).px;
+  const src = parse(copied.text), same = src.w === W && src.h === H;
+  frames[current] = same ? src.px : rescale(src, W, H);
   refresh(); save();
-  status(`${copied.name}.txt を ${current}.txt に貼り付けました`);
+  status(same ? `${copied.name}.txt を ${current}.txt に貼り付けました`
+    : `${copied.name}.txt を ${W}×${H} に拡大縮小して ${current}.txt に貼り付けました`);
 }
+
+/* ---------- scaling line art ---------- */
+// Nearest-neighbour scaling makes 1px lines uneven, so each stroke is traced as a chain of pixels,
+// smoothed, scaled and drawn again 1px wide. The corners of the picture map to the new corners,
+// so the picture keeps standing on the ground line.
+function rescale({ w: sw, h: sh, px }, w, h) {
+  const on = (x, y) => x >= 0 && y >= 0 && x < sw && y < sh && px[y * sw + x] === 1;
+  const id = ([x, y]) => y * sw + x;
+  const nb = new Map();
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+    if (!on(x, y)) continue;
+    const list = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => on(x + dx, y + dy)).map(([dx, dy]) => [x + dx, y + dy]);
+    // A diagonal step joins two pixels only when no orthogonal path does.
+    for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      if (on(x + dx, y + dy) && !on(x + dx, y) && !on(x, y + dy)) list.push([x + dx, y + dy]);
+    }
+    nb.set(y * sw + x, { p: [x, y], list });
+  }
+  const used = new Set();
+  const edge = (a, b) => Math.min(id(a), id(b)) * 65536 + Math.max(id(a), id(b));
+  const walk = (a, b) => {
+    const path = [a, b];
+    used.add(edge(a, b));
+    while (nb.get(id(b)).list.length === 2) {
+      const next = nb.get(id(b)).list.find((q) => !used.has(edge(b, q)));
+      if (!next) break;
+      used.add(edge(b, next));
+      a = b; b = next;
+      path.push(b);
+    }
+    return path;
+  };
+  const chains = [];
+  // Start at the ends and branches of strokes, then pick up the closed loops.
+  for (const { p, list } of nb.values()) {
+    if (list.length === 2) continue;
+    if (!list.length) chains.push([p]);
+    for (const q of list) if (!used.has(edge(p, q))) chains.push(walk(p, q));
+  }
+  for (const { p, list } of nb.values()) for (const q of list) if (!used.has(edge(p, q))) chains.push(walk(p, q));
+
+  const sx = sw > 1 ? (w - 1) / (sw - 1) : 1, sy = sh > 1 ? (h - 1) / (sh - 1) : 1;
+  const out = new Uint8Array(w * h);
+  for (const chain of chains) {
+    const pts = smoothChain(chain).map(([x, y]) => [x * sx, y * sy]);
+    for (const [x, y] of pixelPerfect(rasterize(pts))) if (x >= 0 && y >= 0 && x < w && y < h) out[y * w + x] = 1;
+  }
+  return out;
+}
+// Averages each point with its neighbours on the chain. Short chains such as eyes keep their shape.
+function smoothChain(path) {
+  if (path.length < 16) return path;
+  const last = path[path.length - 1], closed = path[0][0] === last[0] && path[0][1] === last[1];
+  const pts = closed ? path.slice(0, -1) : path, n = pts.length;
+  const res = pts.map((p, i) => {
+    if (!closed && (i === 0 || i === n - 1)) return p;
+    const a = pts[(i - 1 + n) % n], c = pts[(i + 1) % n];
+    return [(a[0] + p[0] + c[0]) / 3, (a[1] + p[1] + c[1]) / 3];
+  });
+  return closed ? [...res, res[0]] : res;
+}
+function rasterize(pts) {
+  const out = [];
+  const add = (x, y) => { const l = out[out.length - 1]; if (!l || l[0] !== x || l[1] !== y) out.push([x, y]); };
+  if (pts.length === 1) add(Math.round(pts[0][0]), Math.round(pts[0][1]));
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+    const n = Math.max(1, Math.floor(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2));
+    for (let j = 0; j <= n; j++) add(Math.round(x0 + (x1 - x0) * j / n), Math.round(y0 + (y1 - y0) * j / n));
+  }
+  return out;
+}
+// Drops the corner pixel of an L between two diagonal neighbours, so that lines stay 1px wide.
+function pixelPerfect(pts) {
+  for (let i = 1; i < pts.length - 1;) {
+    const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
+    if (Math.abs(a[0] - c[0]) === 1 && Math.abs(a[1] - c[1]) === 1 && (b[0] === a[0] || b[1] === a[1])) pts.splice(i, 1);
+    else i++;
+  }
+  return pts;
+}
+
+/* ---------- committing to GitHub ---------- */
+// The token stays in this browser only. Anyone without write access to the repository cannot commit.
+const TOKEN_KEY = STORE + "-token";
+const token = () => localStorage.getItem(TOKEN_KEY) || "";
+async function githubApi(path, body, method = body ? "POST" : "GET") {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/${path}`, {
+    method,
+    headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body && JSON.stringify(body),
+  });
+  const json = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${r.status} ${json.message || r.statusText}`);
+  return json;
+}
+// Commits every changed frame and deleted roll frame in one commit, on top of the branch's head.
+// If someone pushed in between, updating the branch fails instead of overwriting their commit.
+async function commitToGitHub() {
+  if (!token()) { status("先に「トークンを設定」でトークンを入れてください"); return; }
+  const changed = changedNames(), removed = [...removedNames];
+  if (!changed.length && !removed.length) { status("直したコマはありません"); return; }
+  const branch = $("branch").value.trim() || "main";
+  const dir = loadedLevel ? `${DIR}/${loadedLevel}` : DIR;
+  const list = [...changed.map((n) => `${n}.txt`), ...removed.map((n) => `${n}.txt（消す）`)].join("\n");
+  const message = prompt(`${branch} の ${dir} にコミットします。\n${list}\n\nコミットメッセージ:`, `アザラシの絵（${loadedLevel || "ふつう"}）を直す`);
+  if (!message) return;
+  status("コミット中…");
+  try {
+    const ref = `heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
+    const head = (await githubApi(`git/ref/${ref}`)).object.sha;
+    const base = (await githubApi(`git/commits/${head}`)).tree.sha;
+    const tree = await githubApi("git/trees", {
+      base_tree: base,
+      tree: [
+        ...changed.map((n) => ({ path: `${dir}/${n}.txt`, mode: "100644", type: "blob", content: toText(frames[n]) })),
+        ...removed.map((n) => ({ path: `${dir}/${n}.txt`, mode: "100644", type: "blob", sha: null })),
+      ],
+    });
+    const commit = await githubApi("git/commits", { message, tree: tree.sha, parents: [head] });
+    await githubApi(`git/refs/${ref}`, { sha: commit.sha }, "PATCH");
+    for (const n of changed) original[n] = toText(frames[n]);
+    removedNames.clear();
+    refresh(); save();
+    status(`${branch} に ${commit.sha.slice(0, 7)} をコミットしました`);
+  } catch (e) {
+    status(`コミットできませんでした: ${e.message}`);
+  }
+}
+$("commit").onclick = commitToGitHub;
+$("token").onclick = () => {
+  const t = prompt("GitHub のトークンを入れてください。fine-grained のトークンで、このリポジトリの Contents に Read and write を許したものです。空にすると消します。", "");
+  if (t === null) return;
+  if (t.trim()) localStorage.setItem(TOKEN_KEY, t.trim()); else localStorage.removeItem(TOKEN_KEY);
+  status(t.trim() ? "トークンを保存しました" : "トークンを消しました");
+};
 $("copyFrame").onclick = copyFrame;
 $("pasteFrame").onclick = pasteFrame;
 $("copyPrev").onclick = () => { const p = previousFrame(current, true); if (p) { pushUndo(); frames[current] = frames[p].slice(); refresh(); save(); } };
@@ -582,12 +855,14 @@ $("addRoll").onclick = () => {
   const rolls = rollNames(), name = `roll${rolls.length}`;
   frames[name] = rolls.length ? frames[rolls[rolls.length - 1]].slice() : new Uint8Array(W * H);
   original[name] = "";
+  removedNames.delete(name);
   current = name; refresh(); save();
 };
 $("delRoll").onclick = () => {
   const rolls = rollNames(); if (rolls.length <= 1) return;
   const name = rolls[rolls.length - 1];
-  if (!confirm(`${name}.txt を消しますか？ リポジトリでも同じファイルを消してください。`)) return;
+  if (!confirm(`${name}.txt を消しますか？ GitHub にコミットすると、リポジトリのファイルも消えます。ダウンロードで直すときは、リポジトリでも同じファイルを消してください。`)) return;
+  if (original[name]) removedNames.add(name);
   delete frames[name]; delete original[name];
   hiddenFrames.delete(name);
   if (!shownRolls().length) hiddenFrames.clear();
@@ -613,6 +888,7 @@ $("stepFwd").onclick = () => { setPlaying(false); advance(1); drawScreen(); };
 $("seek").oninput = (e) => { sim.playing = false; sim.t = +e.target.value; drawScreen(); };
 $("sit").onclick = () => setMode("sit");
 $("sleep").onclick = () => setMode("sleep");
+$("eat").onclick = () => setMode("eat");
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
   const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();

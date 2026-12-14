@@ -25,6 +25,7 @@ struct status_state {
     uint8_t cat_dir;
     uint8_t cat_jump;
     uint8_t seal_level;
+    uint8_t seal_chew;
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     struct zmk_endpoint_instance selected_endpoint;
     int active_profile_index;

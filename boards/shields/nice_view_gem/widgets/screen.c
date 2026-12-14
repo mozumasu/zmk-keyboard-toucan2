@@ -253,11 +253,42 @@ static void seal_treat_work_cb(struct k_work *work) {
 }
 static K_WORK_DEFINE(seal_treat_work, seal_treat_work_cb);
 
+// Uptime in ms (k_uptime_get_32) when the finger last moved on the trackpad
+static atomic_t seal_moved_ms;
+
+// Makes the sitting seal chew while the finger moves, and sit still again once it stops.
+// A rolling or sleeping seal is left as it is. The work runs again only while the finger moves.
+static void seal_chew_work_cb(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(seal_chew_work, seal_chew_work_cb);
+
+static void seal_chew_work_cb(struct k_work *work) {
+    bool chewing = k_uptime_get_32() - (uint32_t)atomic_get(&seal_moved_ms) < SEAL_CHEW_MS;
+    struct zmk_widget_screen *widget;
+    SYS_SLIST_FOR_EACH_CONTAINER(&widgets, widget, node) {
+        struct status_state *state = &widget->state;
+        if (chewing && (state->cat_mode == CAT_SIT || state->cat_mode == CAT_EAT)) {
+            state->cat_mode = CAT_EAT;
+            state->seal_chew++;
+            draw_top(widget->obj, widget->cbuf, state);
+        } else if (!chewing && state->cat_mode == CAT_EAT) {
+            state->cat_mode = CAT_SIT;
+            draw_top(widget->obj, widget->cbuf, state);
+        }
+    }
+    if (chewing) {
+        k_work_reschedule_for_queue(zmk_display_work_q(), &seal_chew_work,
+                                    K_MSEC(SEAL_CHEW_FRAME_MS));
+    }
+}
+
 // Runs on the input thread for every trackpad event, so it only adds up the movement
 static void seal_trackpad_cb(struct input_event *evt) {
     if (evt->type != INPUT_EV_REL || (evt->code != INPUT_REL_X && evt->code != INPUT_REL_Y)) {
         return;
     }
+    atomic_set(&seal_moved_ms, k_uptime_get_32());
+    // Does nothing while the next chewing frame is already scheduled
+    k_work_schedule_for_queue(zmk_display_work_q(), &seal_chew_work, K_NO_WAIT);
     atomic_val_t moved = abs(evt->value);
     if (atomic_add(&seal_moved, moved) + moved >= SEAL_TREAT_MOVE) {
         k_work_submit_to_queue(zmk_display_work_q(), &seal_treat_work);
